@@ -43,10 +43,10 @@ func (a *app) fillProcurementEmbedding(ctx context.Context) (bool, error) {
 	var title, category, description string
 	var lease time.Time
 	err := a.procurementDB.QueryRow(ctx, `WITH next AS (
-		SELECT id FROM procurement_items WHERE embedding IS NULL AND embedding_retry_at<=now()
+		SELECT id FROM products WHERE sku IS NOT NULL AND embedding IS NULL AND embedding_retry_at<=now()
 		ORDER BY embedding_retry_at,id LIMIT 1 FOR UPDATE SKIP LOCKED
-	) UPDATE procurement_items p SET embedding_retry_at=now()+interval '30 seconds'
-	FROM next WHERE p.id=next.id RETURNING p.id,p.name,p.category,p.description,p.embedding_retry_at`).Scan(&id, &title, &category, &description, &lease)
+	) UPDATE products p SET embedding_retry_at=now()+interval '30 seconds'
+	FROM next WHERE p.id=next.id RETURNING p.id,p.title,p.category,p.description,p.embedding_retry_at`).Scan(&id, &title, &category, &description, &lease)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
@@ -57,7 +57,7 @@ func (a *app) fillProcurementEmbedding(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	_, err = a.procurementDB.Exec(ctx, `UPDATE procurement_items SET embedding=$1::text::vector,embedding_version=$2
+	_, err = a.procurementDB.Exec(ctx, `UPDATE products SET embedding=$1::text::vector,embedding_version=$2
 	WHERE id=$3 AND embedding IS NULL AND embedding_retry_at=$4`, v, version, id, lease)
 	return err == nil, err
 }
@@ -94,7 +94,7 @@ func (a *app) addSemanticMatches(ctx context.Context, draft procurementInput, re
 	// An empty master and a master awaiting its first embedding have no
 	// searchable rows. Avoid an inference request in both cases.
 	var ready bool
-	if err := a.procurementDB.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM procurement_items WHERE embedding IS NOT NULL)").Scan(&ready); err != nil {
+	if err := a.procurementDB.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM products WHERE sku IS NOT NULL AND embedding IS NOT NULL)").Scan(&ready); err != nil {
 		return
 	}
 	if !ready {
@@ -105,13 +105,13 @@ func (a *app) addSemanticMatches(ctx context.Context, draft procurementInput, re
 	if err != nil {
 		return
 	}
-	statement := `SELECT sku,name,category,description,COALESCE(catalog_asin,''), 1 - (embedding <=> $1::text::vector)
-	FROM procurement_items p`
-	where := ` WHERE embedding IS NOT NULL AND embedding_version=$2
+	statement := `SELECT sku,title,category,description,COALESCE(catalog_asin,''), 1 - (embedding <=> $1::text::vector)
+	FROM products p`
+	where := ` WHERE sku IS NOT NULL AND embedding IS NOT NULL AND embedding_version=$2
 	AND ($3::text='' OR lower(replace(category,'_',' '))=lower(replace($3,'_',' ')))`
 	args := []any{v, version, draft.Category}
 	if audience := requestedAudience(draft); audience != nil {
-		statement += ` CROSS JOIN LATERAL (SELECT regexp_replace(p.name,$6,' ','gi') AS t,
+		statement += ` CROSS JOIN LATERAL (SELECT regexp_replace(p.title,$6,' ','gi') AS t,
 			regexp_replace(p.description,$6,' ','gi') AS d) clean`
 		where += ` AND clean.t !~* $5 AND (clean.t ~* $4 OR
 			(clean.d ~* $4 AND clean.d !~* $5 AND ($7='' OR clean.t !~* $7)))`

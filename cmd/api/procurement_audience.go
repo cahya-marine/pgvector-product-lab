@@ -118,7 +118,7 @@ WITH wanted AS (
 
 const catalogAudienceCandidates = `
 SELECT asin, title, description, category, price::float8
-FROM products CROSS JOIN wanted
+FROM (SELECT * FROM products WHERE asin IS NOT NULL) products CROSS JOIN wanted
 CROSS JOIN LATERAL (
   SELECT regexp_replace(products.title, $7, ' ', 'gi') AS t,
          regexp_replace(products.description, $7, ' ', 'gi') AS d

@@ -38,9 +38,9 @@ Mulai dengan `POST /v1/procurement/check` untuk memeriksa draft produk. Gunakan 
 
 Halaman utama [Input barang](http://127.0.0.1:8080/) memakai field dari tabel katalog `products`. Masukkan **judul, kategori, deskripsi dan harga (USD)**. **ASIN** mengaitkan barang dengan produk asal jika diketahui. **SKU internal** adalah kode yang dipakai dalam master pengadaan. Data kategori disarankan dari katalog aktif dan dapat diisi jika kategorinya di luar dataset referensi.
 
-| Di form | Kolom katalog | Disimpan pada `procurement_items` |
+| Di form | Kolom katalog | Disimpan pada `products` |
 |---|---|---|
-| Judul produk | `title` | `name` |
+| Judul produk | `title` | `title` |
 | Kategori | `category` | `category` |
 | Deskripsi | `description` | `description` |
 | Harga (USD) | `price` | `price` |
@@ -51,7 +51,7 @@ Pemeriksaan berjalan saat form lengkap atau saat **Periksa barang** diklik. Klik
 
 Setelah **Simpan barang** berhasil, form menampilkan bukti simpan berisi judul, SKU, ID dan waktu dari PostgreSQL. Panel **Barang tersimpan** membaca ulang paling banyak 10 baris master dengan ID terbesar, termasuk ketika halaman dibuka kembali. Klik **Muat ulang** untuk melihat penyimpanan dari tab lain. Jika koneksi terputus saat menyimpan, periksa daftar dan SKU sebelum mengulang permintaan.
 
-API `POST /v1/procurement/items` mengembalikan HTTP 201 beserta baris yang disimpan. `GET /v1/procurement/items` mengembalikan daftar dalam properti `items`. Data tersimpan di `public.procurement_items` pada volume PostgreSQL yang digunakan Compose.
+API `POST /v1/procurement/items` mengembalikan HTTP 201 beserta baris yang disimpan. `GET /v1/procurement/items` mengembalikan daftar dalam properti `items`. Data tersimpan di `public.products` pada volume PostgreSQL yang digunakan Compose.
 
 ### Kalibrasi skor dari katalog aktif
 
@@ -72,14 +72,17 @@ Saat pengguna menekan **Simpan**, Go mengirim judul, kategori, dan maksimal 320 
 1. Jika encoder merespons dalam anggaran maksimum 600 ms, API menyimpan barang, vektor, dan versi model dalam satu INSERT. Respons HTTP 201 memuat `embedding_status: ready`.
 2. Jika encoder gagal atau terlambat, INSERT tetap menyimpan barang dengan status `pending`. Worker mengambil baris yang belum memiliki vektor, termasuk barang dari sebelum migrasi. Klaim menggunakan `FOR UPDATE SKIP LOCKED` dan kedaluwarsa setelah 30 detik. Worker mengisi vektor dan versi secara atomik. Muat ulang daftar barang untuk melihat status terbaru.
 3. Saat draft berikutnya diperiksa, API memprioritaskan aturan SKU, ASIN, judul, dan spesifikasi. Jika masih tersedia slot dari delapan saran master, pgvector mencari tetangga melalui jarak kosinus pada embedding versi yang sama. Kategori yang diisi dan aturan audiens pakaian membatasi kandidat. Nilai kosinus minimal **0,70** adalah ambang awal untuk saran, belum dikalibrasi pada pasangan duplikat berlabel. UI menampilkan kosinus terpisah dari confidence berbobot per kolom. Barang serupa dengan SKU baru tetap bisa disimpan.
-4. Migrasi `005_procurement_vectors.sql` menambahkan indeks HNSW ke master pengadaan. Katalog impor di `products` tidak perlu diimpor ulang. Model yang diganti memerlukan re-embedding barang lama agar kembali tercakup pada pencarian versi baru.
+4. Migrasi `006_unify_products.sql` memindahkan baris master beserta ID, relasi ASIN dan vektornya ke `products` dalam satu transaksi. Baris impor memiliki `asin`, sedangkan baris pengadaan memiliki `sku` dan dapat menunjuk ASIN asal melalui `catalog_asin`. Primary key bersama adalah `id`. Migrasi mengambil lock eksklusif dan menambahkan ID ke seluruh baris katalog. Pada volume besar, jalankan saat tersedia waktu pemeliharaan dan ruang disk untuk penulisan ulang tabel serta indeks.
+
+Layanan HTTP API dan embedding menggunakan Go. Encoder memanggil Hugging Face Tokenizers dan ONNX Runtime native dengan model, revisi, pooling, dan normalisasi yang digunakan untuk katalog. Build pertama layanan embedding mendownload model dan dependensi native. Job impor batch Hugging Face/Parquet dapat dijalankan terpisah dengan Python.
 
 Periksa status di DataGrip setelah menyimpan barang:
 
 ```sql
-SELECT id, sku, name, vector_dims(embedding) AS dimensi,
+SELECT id, sku, title, vector_dims(embedding) AS dimensi,
        embedding_version, created_at
-FROM public.procurement_items
+FROM public.products
+WHERE sku IS NOT NULL
 ORDER BY id DESC
 LIMIT 10;
 ```
@@ -98,7 +101,7 @@ Untuk memperbarui instalasi, jalankan:
 docker compose up -d --build api
 ```
 
-Migrasi `004_procurement_suggestions.sql` memperbarui aturan unik ASIN dan spesifikasi serta mengizinkan kolom lama kosong untuk barang katalog. Compose menjalankan migrasi sebelum API. Data katalog impor tetap dibaca dari `public.products`. Di DataGrip, akun `catalog_reader` dapat membaca keduanya. Penyimpanan memakai role `procurement_writer` dengan izin SELECT/INSERT untuk master dan UPDATE terbatas pada kolom pemrosesan embedding.
+Migrasi `004_procurement_suggestions.sql` memperbarui aturan unik ASIN dan spesifikasi serta mengizinkan kolom lama kosong untuk barang katalog. Compose menjalankan migrasi sebelum API. Data katalog impor tetap dibaca dari `public.products`. Di DataGrip, akun `catalog_reader` dapat membaca seluruh baris produk. Penyimpanan memakai role `procurement_writer` dengan izin SELECT/INSERT untuk master dan UPDATE terbatas pada kolom pemrosesan embedding.
 
 Gunakan `POST /v1/procurement/check` dan `POST /v1/procurement/items`:
 
@@ -448,7 +451,8 @@ Mulai dengan `docker compose ps -a`, `make logs`, dan `make stats`.
 |---|---|
 | `cmd/api/` | HTTP server, validasi, SQL, observabilitas, dan tes Go. |
 | `cmd/api/web/` | UI pencarian, Lab Arsitektur, dan replay trace. |
-| `worker/` | ONNX encoder, layanan embedding, importer, dan tes metadata/checkpoint Parquet. |
+| `cmd/embed/` | Layanan HTTP Go untuk tokenisasi dan inferensi ONNX. |
+| `worker/` | Job batch impor katalog dan tes metadata/checkpoint Parquet. |
 | `sql/` | Skema, role database, statistik, dan rencana query. |
 | `bench/` | Smoke test dan benchmark HTTP. |
 

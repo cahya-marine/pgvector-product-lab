@@ -316,7 +316,7 @@
           "Pengadaan"
         ],
         "summary": "Lihat 10 barang pengadaan terbaru",
-        "description": "Daftar master pengadaan berdasarkan ID terbesar. Katalog impor berada pada tabel terpisah.",
+        "description": "Daftar master pengadaan berdasarkan ID terbesar. Baris pengadaan dan katalog impor tersimpan di products. Daftar ini mengambil baris yang memiliki SKU internal.",
         "responses": {
           "200": {
             "description": "Barang tersimpan. Daftar kosong jika master belum berisi barang.",

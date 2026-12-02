@@ -17,7 +17,7 @@ const calibrationSampleSQL = `
 WITH sample AS (
   SELECT asin, title, description, category,
          row_number() OVER (PARTITION BY category ORDER BY md5(asin)) AS n
-  FROM products TABLESAMPLE SYSTEM ($1) REPEATABLE (41)
+  FROM products TABLESAMPLE SYSTEM ($1) REPEATABLE (41) WHERE asin IS NOT NULL
 )
 SELECT asin, title, description, category FROM sample
 ORDER BY n, category LIMIT 48`

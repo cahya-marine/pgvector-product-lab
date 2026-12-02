@@ -13,8 +13,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// Exercise the real migrations twice, including after duplicate ASIN/spec rows
-// exist. A dedicated session uses only temporary tables and indexes.
+// Migrate a legacy receipt, then exercise the HTTP handler against the unified
+// products table. A dedicated session uses only temporary tables and indexes.
 func TestProcurementSuggestionsPostgres(t *testing.T) {
 	dsn := os.Getenv("CATALOG_TEST_DSN")
 	if dsn == "" {
@@ -47,7 +47,14 @@ func TestProcurementSuggestionsPostgres(t *testing.T) {
 		}
 		return string(b)
 	}
-	exec("CREATE TEMP TABLE products(asin text PRIMARY KEY); INSERT INTO products VALUES ('B123456789')")
+	// Reuse the catalog DDL, including its generated search document.
+	exec("SET search_path=pg_temp,public")
+	baseCatalog := load("001_catalog.sql")
+	tableStart := strings.Index(baseCatalog, "CREATE TABLE IF NOT EXISTS products")
+	tableEnd := strings.Index(baseCatalog, "CREATE TABLE IF NOT EXISTS catalog_state")
+	exec(strings.Replace(baseCatalog[tableStart:tableEnd], "CREATE TABLE IF NOT EXISTS", "CREATE TEMP TABLE", 1))
+	exec("INSERT INTO products(asin,title,category,description,embedding) VALUES ('B123456789','catalog','Audio','',array_fill(1.0::real, ARRAY[384])::vector)")
+	exec("SET search_path=pg_temp")
 	base, _, _ := strings.Cut(load("002_procurement.sql"), "\\getenv")
 	exec(strings.Replace(base, "CREATE TABLE IF NOT EXISTS", "CREATE TEMP TABLE IF NOT EXISTS", 1) + "COMMIT;")
 	catalog := load("003_procurement_catalog_fields.sql")
@@ -58,6 +65,15 @@ func TestProcurementSuggestionsPostgres(t *testing.T) {
 	vectors, _, _ := strings.Cut(load("005_procurement_vectors.sql"), "GRANT UPDATE")
 	exec("SET search_path=pg_temp,public")
 	exec(vectors + "COMMIT;")
+	// Seed a pre-migration receipt and confirm both identities survive the merge.
+	exec("INSERT INTO procurement_items(sku,name,family,family_key,material,material_key,catalog_asin) VALUES ('LEGACY','existing','','','','','B123456789')")
+	merge, _, _ := strings.Cut(load("006_unify_products.sql"), "GRANT SELECT")
+	exec(merge + "COMMIT;")
+	var legacyID int64
+	if err := pool.QueryRow(ctx, "SELECT id FROM products WHERE sku='LEGACY' AND catalog_asin='B123456789'").Scan(&legacyID); err != nil || legacyID != 1 {
+		t.Fatal(legacyID, err)
+	}
+	exec("DELETE FROM products WHERE sku='LEGACY'")
 	server := &app{procurementDB: pool, slots: make(chan struct{}, 2), timeout: 3 * time.Second, embedURL: "http://embed.test"}
 	api := server.routes()
 	post := func(path, body string, want int) string {
@@ -91,6 +107,10 @@ func TestProcurementSuggestionsPostgres(t *testing.T) {
 	var receipt savedProcurementItem
 	if err := json.Unmarshal([]byte(post("items", first, 201)), &receipt); err != nil || receipt.ID < 1 || receipt.EmbeddingStatus != "pending" || receipt.Title != "Headset" || receipt.CreatedAt.IsZero() || receipt.Price != nil || receipt.ASIN == nil || *receipt.ASIN != "B123456789" {
 		t.Fatal(receipt, err)
+	}
+	var persisted bool
+	if err := pool.QueryRow(ctx, "SELECT EXISTS(SELECT FROM products WHERE id=$1 AND sku=$2 AND title=$3 AND catalog_asin=$4 AND asin IS NULL)", receipt.ID, receipt.SKU, receipt.Title, *receipt.ASIN).Scan(&persisted); err != nil || !persisted {
+		t.Fatal("missing saved product", err)
 	}
 	if items := list(); len(items) != 1 || items[0].ID != receipt.ID || items[0].SKU != receipt.SKU {
 		t.Fatal(items)
@@ -128,13 +148,8 @@ func TestProcurementSuggestionsPostgres(t *testing.T) {
 	if items := list(); len(items) != 4 || items[0].SKU != "SPEC-2" {
 		t.Fatal(items)
 	}
-	exec("SET search_path=pg_temp")
-	exec(catalog)
-	exec(suggestions)
-	exec("SET search_path=pg_temp,public")
-	exec(vectors + "COMMIT;")
 	var n int
-	if err := pool.QueryRow(ctx, "SELECT count(*) FROM procurement_items").Scan(&n); err != nil || n != 4 {
+	if err := pool.QueryRow(ctx, "SELECT count(*) FROM products WHERE sku IS NOT NULL").Scan(&n); err != nil || n != 4 {
 		t.Fatal(n, err)
 	}
 }
