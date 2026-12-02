@@ -67,7 +67,7 @@ WITH wanted AS (
  SELECT plainto_tsquery('english',$1) AS title_query, to_tsquery('english',$4) AS any_feature,
         plainto_tsquery('english',$5) AS all_features, to_tsquery('english',$6) AS any_title
 )
-SELECT asin,title,description,category,price::float8 FROM (SELECT * FROM products WHERE asin IS NOT NULL) products CROSS JOIN wanted
+SELECT asin,title,description,category,price::float8 FROM products CROSS JOIN wanted
 WHERE asin=$2 OR search_document @@ title_query OR (($3='' OR category=$3) AND
        (search_document @@ all_features OR search_document @@ (any_title && any_feature)))
 ORDER BY (asin=$2) DESC,(category=$3) DESC, (search_document @@ all_features) DESC,

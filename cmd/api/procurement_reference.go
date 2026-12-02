@@ -84,7 +84,7 @@ WITH wanted AS (
       && websearch_to_tsquery('english', $3) AS terms
 )
 SELECT asin, title, description, category, price::float8
-FROM (SELECT * FROM products WHERE asin IS NOT NULL) products, wanted
+FROM products, wanted
 WHERE search_document @@ wanted.terms OR asin = $4
 ORDER BY (asin = $4) DESC, ts_rank_cd(search_document, wanted.terms) DESC, asin
 LIMIT 40`
@@ -92,7 +92,7 @@ LIMIT 40`
 const catalogTitleSQL = `
 WITH wanted AS (SELECT plainto_tsquery('english', $1) AS terms)
 SELECT asin, title, description, category, price::float8
-FROM (SELECT * FROM products WHERE asin IS NOT NULL) products, wanted
+FROM products, wanted
 WHERE search_document @@ wanted.terms OR asin = $2
 ORDER BY (asin = $2) DESC, (category = $3) DESC, ts_rank_cd(search_document, wanted.terms) DESC, asin
 LIMIT 12`

@@ -162,7 +162,7 @@ func (p *procurementInput) validate() error {
 
 const procurementMatchesSQL = `
 WITH candidates AS (
-  SELECT id, sku, title, COALESCE(catalog_asin, '') AS catalog_asin, category, description,
+  SELECT id, sku, name, COALESCE(catalog_asin, '') AS catalog_asin, category, description,
          family, COALESCE(size_um, 0) AS size_um, material, specification,
          CASE WHEN sku = $3 THEN 'same_sku'
               WHEN catalog_asin = NULLIF($6, '') THEN 'same_asin'
@@ -171,12 +171,12 @@ WITH candidates AS (
               WHEN family_key = $1 AND size_um = NULLIF($2::bigint, 0) THEN 'similar_spec'
               ELSE 'similar_title' END AS kind,
          material_key <> $4 AS material_diff, specification_key <> $5 AS spec_diff
-  FROM products
-  WHERE sku IS NOT NULL AND ((family_key = $1 AND size_um = NULLIF($2::bigint, 0))
+  FROM procurement_items
+  WHERE (family_key = $1 AND size_um = NULLIF($2::bigint, 0))
      OR sku = $3 OR catalog_asin = NULLIF($6, '')
-     OR (lower(btrim(title)) = lower(btrim($7)) AND (size_um IS NULL OR $2 = 0)))
+     OR (lower(btrim(name)) = lower(btrim($7)) AND (size_um IS NULL OR $2 = 0))
 )
-SELECT sku, title, catalog_asin, category, description, family, size_um, material, specification,
+SELECT sku, name, catalog_asin, category, description, family, size_um, material, specification,
        kind, material_diff, spec_diff, count(*) OVER (), max(id) OVER ()
 FROM candidates
 ORDER BY CASE kind
@@ -290,7 +290,7 @@ type savedProcurementItem struct {
 	CreatedAt        time.Time `json:"created_at"`
 }
 
-const savedItemColumns = "id, sku, title, category, description, price::text, catalog_asin, created_at, embedding_version"
+const savedItemColumns = "id, sku, name, category, description, price::text, catalog_asin, created_at, embedding_version"
 
 func readSavedItem(row pgx.Row) (savedProcurementItem, error) {
 	var item savedProcurementItem
@@ -314,7 +314,7 @@ func (a *app) savedProcurement(w http.ResponseWriter, r *http.Request) {
 	defer func() { <-a.slots }()
 	ctx, cancel := context.WithTimeout(r.Context(), a.timeout)
 	defer cancel()
-	rows, err := a.procurementDB.Query(ctx, "SELECT "+savedItemColumns+" FROM products WHERE sku IS NOT NULL ORDER BY id DESC LIMIT 10")
+	rows, err := a.procurementDB.Query(ctx, "SELECT "+savedItemColumns+" FROM procurement_items ORDER BY id DESC LIMIT 10")
 	if err != nil {
 		handleError(w, err)
 		return
@@ -332,8 +332,8 @@ func (a *app) saveProcurement(ctx context.Context, w http.ResponseWriter, p proc
 	inline, cancel := context.WithTimeout(ctx, min(600*time.Millisecond, a.timeout/3))
 	vector, version, _ := a.procurementVector(inline, p.Name, p.Category, p.Description)
 	cancel()
-	item, err := readSavedItem(a.procurementDB.QueryRow(ctx, `INSERT INTO products
-		(sku, title, family, family_key, size_um, material, material_key, specification, specification_key,
+	item, err := readSavedItem(a.procurementDB.QueryRow(ctx, `INSERT INTO procurement_items
+		(sku, name, family, family_key, size_um, material, material_key, specification, specification_key,
 		 variant_reason, category, description, price, catalog_asin, embedding, embedding_version)
 		VALUES ($1,$2,$3,$4,NULLIF($5::bigint, 0),$6,$7,$8,$9,$10,$11,$12,NULLIF($13, '')::numeric,NULLIF($14, ''),NULLIF($15::text,'')::vector,NULLIF($16::text,''))
 		ON CONFLICT (sku) DO NOTHING RETURNING `+savedItemColumns,

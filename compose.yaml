@@ -46,17 +46,19 @@ services:
       READER_PASSWORD: ${PG_READER_PASSWORD:-local-reader-password}
     volumes:
       - ./sql:/sql:ro
-    entrypoint: ["psql", "-X", "-v", "ON_ERROR_STOP=1", "-f", "/sql/migrate.sql"]
+    entrypoint: ["psql", "-X", "-v", "ON_ERROR_STOP=1", "-f", "/sql/001_catalog.sql", "-f", "/sql/002_procurement.sql", "-f", "/sql/003_procurement_catalog_fields.sql", "-f", "/sql/004_procurement_suggestions.sql", "-f", "/sql/005_procurement_vectors.sql"]
 
   embed:
-    build:
-      context: .
-      dockerfile: cmd/embed/Dockerfile
+    image: product-lab-worker:local
+    build: ./worker
+    command: ["python", "serve.py"]
     environment:
       EMBED_THREADS: ${SERVE_THREADS:-2}
       EMBED_CONCURRENCY: ${SERVE_CONCURRENCY:-2}
+    volumes:
+      - modelcache:/cache/hf
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "--max-time", "2", "http://127.0.0.1:8090/readyz"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/readyz', timeout=2)"]
       interval: 5s
       timeout: 3s
       start_period: 120s

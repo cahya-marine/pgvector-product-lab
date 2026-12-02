@@ -115,7 +115,7 @@ func searchSQL(p searchParams, vector string) (string, []any) {
 	if p.MaxPrice != nil {
 		filters.WriteString(" AND p.price <= " + bind(*p.MaxPrice) + "::float8::numeric")
 	}
-	where := " AND p.asin IS NOT NULL" + filters.String()
+	where := filters.String()
 	limit := bind(p.Limit)
 	const fields = "p.asin, p.title, p.category, p.description, p.price::float8"
 	if p.Mode == "exact" {
