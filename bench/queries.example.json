@@ -1,0 +1,5 @@
+[
+  {"q": "noise cancelling headphones for flights", "category": "Electronics"},
+  {"q": "glass lunch box with leakproof lid", "category": "Home_and_Kitchen", "max_price": 50},
+  {"q": "lightweight rain shell for hiking", "category": "Clothing_Shoes_and_Jewelry", "min_price": 20, "max_price": 100}
+]

@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lab Ranking · CatalogLab</title>
+  <link rel="stylesheet" href="./app.css"><link rel="stylesheet" href="./ranking.css">
+  <script defer src="./ranking-core.js"></script>
+  <script defer src="./ranking.js"></script>
+  <script defer src="./vector-guide.js"></script>
+</head>
+<body>
+<header class="topbar"><div class="shell topbar-inner">
+  <a class="brand" href="/">Catalog<span class="brand-accent">Lab</span></a>
+  <nav class="top-meta" aria-label="Halaman lab"><a class="lab-link" href="/search">Pencarian</a><a class="lab-link" href="/architecture#algoritma">Algoritma</a></nav>
+</div></header>
+<main class="shell workspace">
+  <div class="intro guide-intro"><div><h1>Dari query ke produk</h1><p>Lihat bagaimana PostgreSQL menemukan produk yang mirip, lalu bagaimana aturan di API Go mengubah urutannya.</p></div></div>
+  <nav class="lab-switch" aria-label="Pilih sumber data"><a href="#simulasi" id="open-guide">Simulasi · 3 produk</a><a href="#katalog" id="open-live">Tuning ranking</a></nav>
+  <noscript><p class="notice">Aktifkan JavaScript untuk menjalankan simulasi dan pencarian.</p></noscript>
+  <section class="card guide" id="simulasi" aria-label="Simulasi vektor dua dimensi">
+    <nav class="guide-steps" aria-label="Langkah simulasi">
+      <button type="button" data-step="0">1 · Simpan produk</button>
+      <button type="button" data-step="1">2 · Cari yang mirip</button>
+      <button type="button" data-step="2">3 · Ubah ranking</button>
+    </nav>
+    <div class="guide-grid">
+      <div class="guide-lesson">
+        <section data-panel="0">
+          <h2>Apa yang disimpan di tabel?</h2>
+          <p>Bayangkan tabel <code>products</code> dengan kolom judul dan harga. Untuk pencarian berdasarkan makna, tiap baris juga menyimpan <strong>embedding</strong>, yaitu daftar angka yang mewakili teks produk.</p>
+          <p>Di simulasi ini kita isi dua angka secara manual. Angka pertama mewakili fitur nirkabel, angka kedua fitur panggilan. Pilih produk di tabel untuk melihat letaknya pada peta.</p>
+          <details><summary>Lihat bentuk kolom di lab asli</summary><pre><code>SELECT asin, title, price, embedding
+FROM products
+LIMIT 1;</code></pre><p>Di katalog, model MiniLM menghasilkan 384 angka dari teks produk saat impor. Setiap dimensi dipelajari model dan sulit diberi nama sendiri.</p></details>
+        </section>
+        <section data-panel="1" hidden>
+          <h2>Produk mana yang paling dekat dengan query?</h2>
+          <p>Teks query juga diubah menjadi vektor. <strong>Cosine similarity</strong> mengukur kesamaan arah vektor query dan produk. Semakin dekat skornya ke 1, semakin mirip arahnya.</p>
+          <label class="field-label">Ganti kebutuhan pembeli<select id="demo-query"><option value="wireless">wireless headphones</option><option value="calls">headset for video calls</option></select></label>
+          <p id="demo-query-vector"></p>
+          <details><summary>Lihat padanannya di SQL</summary><pre><code>SELECT title, embedding &lt;=&gt; $1 AS distance
+FROM products
+ORDER BY distance, asin
+LIMIT 3;</code></pre><p>Untuk vektor bukan nol, operator pgvector <code>&lt;=&gt;</code> menghitung cosine distance. Jarak terkecil muncul dulu. Skor di simulasi = 1 − jarak.</p></details>
+        </section>
+        <section data-panel="2" hidden>
+          <h2>Kapan harga mengalahkan kemiripan?</h2>
+          <p>Database sudah mengembalikan tiga kandidat. API Go memberi 3, 2, dan 1 poin menurut posisi awal. Coba prioritaskan produk hingga USD 50, lalu amati siapa yang naik.</p>
+          <label class="boost-choice"><input id="demo-boost" type="checkbox"> Tambahkan 2 poin jika harga ≤ USD 50</label>
+          <p>Skor cosine tetap sama. Go menjumlahkan poin dan mengurutkan ulang kandidat. Jika total seri, posisi awal menang.</p>
+        </section>
+      </div>
+      <div class="guide-evidence">
+        <figure class="vector-map"><figcaption>Peta vektor contoh</figcaption><canvas id="vector-map" width="600" height="310" aria-label="Peta vektor dua dimensi. Koordinat produk tersedia di tabel."></canvas></figure>
+        <div class="table-wrap"><table class="guide-table"><caption id="demo-caption">Tiga baris data ilustrasi</caption><thead id="demo-head"></thead><tbody id="demo-rows"></tbody></table></div>
+        <p id="demo-insight" role="status"></p>
+      </div>
+    </div>
+    <details class="column-demo">
+      <summary>Coba bobot antar kolom tanpa database</summary>
+      <p class="hint">Skor kemiripan ilustrasi untuk query <code>wireless headphones</code>. Geser bobot dan lihat kapan hasil teratas berubah.</p>
+      <label class="field-label" for="demo-title-weight">Bobot judul <output id="demo-title-percent">70%</output> · deskripsi <output id="demo-description-percent">30%</output></label>
+      <input id="demo-title-weight" type="range" min="0" max="100" value="70">
+      <label class="boost-choice"><input id="demo-price-bonus" type="checkbox" checked> Beri bonus 0,05 untuk harga ≤ USD 50</label>
+      <div class="table-wrap"><table class="guide-table">
+        <caption class="sr-only">Kontribusi tiap kolom dan urutan akhir</caption>
+        <thead><tr><th scope="col">Produk</th><th scope="col">Judul</th><th scope="col">Deskripsi</th><th scope="col">Bonus</th><th scope="col">Akhir</th></tr></thead>
+        <tbody id="demo-column-rows"></tbody>
+      </table></div>
+      <p class="hint" id="demo-column-finding" role="status"></p>
+    </details>
+    <button class="primary" id="guide-next" type="button">Lanjut ke pencarian →</button>
+  </section>
+  <div id="katalog" class="rank-layout" hidden>
+    <form class="card controls" id="rank-form">
+      <section><h2>Cari di katalog aktual</h2><p class="hint">Gunakan query bahasa Inggris. PostgreSQL membaca tabel produk yang sudah diimpor.</p>
+        <label class="field-label">Query produk<input name="q" required maxlength="256" value="wireless headphones"></label>
+        <details class="retrieval-settings"><summary>Metode dan jumlah kandidat</summary><div class="fields"><label class="field-label">Metode pencarian<select name="mode"><option value="hybrid">Hybrid · teks + vektor</option><option value="lexical">Lexical · kata</option><option value="ann">HNSW · vektor</option><option value="exact">Exact · vektor</option></select></label>
+        <label class="field-label">Kandidat untuk dinilai<input name="window" type="number" min="1" max="250" value="50" required></label>
+        <label class="field-label">Hasil ditampilkan<input name="limit" type="number" min="1" max="50" value="10" required></label></div>
+        <p class="hint">Aturan hanya dapat memindahkan produk yang masuk window. Perbesar window untuk memberi lebih banyak produk kesempatan masuk Top K.</p></details>
+      </section>
+      <section><h2>Uji aturan bisnis</h2><p class="hint">Isi kondisi yang perlu dipenuhi bersama. Gunakan poin positif untuk menaikkan prioritas dan negatif untuk menurunkannya.</p>
+        <div id="rules"></div>
+        <button id="add-rule" type="button" class="secondary">+ Tambah aturan</button>
+      </section>
+      <button class="primary" type="submit" id="run">Ambil kandidat <span aria-hidden="true">→</span></button>
+    </form>
+    <section class="card output" aria-labelledby="out-title">
+      <h2 id="out-title">Tuning ranking per kolom</h2>
+      <p id="status" role="status">Geser bobot untuk mencoba. Klik Ambil kandidat untuk memakai produk dari PostgreSQL.</p>
+      <p id="offline-catalog" class="hint" hidden><a class="guide-entry" href="http://127.0.0.1:8080/ranking#katalog">Buka katalog PostgreSQL lokal →</a></p>
+      <section class="tuning-panel" id="live-tuning" aria-label="Bobot judul dan deskripsi">
+          <p class="hint" id="tuning-pool"></p>
+          <div class="tuning-presets" role="group" aria-label="Preset bobot">
+            <button type="button" data-weights="0,0">Tanpa bobot</button>
+            <button type="button" data-weights="7,3">Utamakan judul</button>
+            <button type="button" data-weights="3,7">Utamakan deskripsi</button>
+            <button type="button" data-weights="5,5">Seimbang</button>
+          </div>
+          <div class="tuning-weights">
+            <label class="field-label" for="title-weight">Judul <output id="title-points">7</output>
+              <input type="range" id="title-weight" min="0" max="100" value="7" aria-describedby="weight-help">
+            </label>
+            <label class="field-label" for="description-weight">Deskripsi <output id="description-points">3</output>
+              <input type="range" id="description-weight" min="0" max="100" value="3" aria-describedby="weight-help">
+            </label>
+          </div>
+          <p class="hint" id="weight-help">Angka di slider adalah poin maksimal. Poin aktual mengikuti bagian kata unik query yang cocok. Aturan bisnis berlaku di kedua daftar.</p>
+          <div class="rank-compare">
+            <section aria-labelledby="baseline-title"><h4 id="baseline-title">Tanpa bobot kolom</h4><ol id="baseline-top"></ol></section>
+            <section aria-labelledby="tuned-title"><h4 id="tuned-title">Dengan bobot saat ini</h4><ol id="tuned-top"></ol></section>
+          </div>
+          <p class="finding" id="tuning-effect" role="status"></p>
+      </section>
+      <div id="out" hidden>
+        <p id="live-finding" class="finding"></p>
+        <details id="live-sql" class="sql-inspection" hidden>
+          <summary>SQL yang dijalankan PostgreSQL <span id="sql-duration"></span></summary>
+          <p>Query ini mengambil kandidat produk. Aturan bonus atau penalti diterapkan setelahnya di Go.</p>
+          <label class="field-label" for="datagrip-sql">SQL untuk DataGrip</label>
+          <textarea id="datagrip-sql" rows="7" readonly spellcheck="false"></textarea>
+          <button class="secondary" type="button" id="copy-sql">Salin SQL untuk DataGrip</button>
+          <p class="hint" id="copy-sql-status" role="status"></p>
+          <details>
+            <summary>SQL asli dan nilai parameter</summary>
+            <pre><code id="sql-template"></code></pre>
+            <dl id="sql-parameters"></dl>
+          </details>
+        </details>
+        <details><summary>Waktu request awal</summary><dl class="metrics" id="metrics"></dl></details>
+        <details><summary>Bagaimana skor dihitung?</summary>
+          <p>PostgreSQL mengurutkan kandidat menurut metode pencarian. Go memberi poin dasar sebesar jumlah kandidat aktual − posisi awal + 1. Poin akhir menjumlahkan poin dasar, poin kecocokan kata per kolom, dan poin aturan bisnis yang cocok. Produk dengan total tertinggi berada di atas. Jika seri, urutan awal menang.</p>
+          <p>Selisih satu posisi awal bernilai satu poin. Metode ini mengabaikan besar selisih skor retrieval. Gunakan skor mentah di detail produk untuk menilai apakah boost terlalu agresif.</p>
+        </details>
+        <p id="matches" class="hint"></p><ol id="ranked"></ol>
+      </div>
+    </section>
+  </div>
+  <datalist id="categories"><option value="Electronics"><option value="Home_and_Kitchen"><option value="Clothing_Shoes_and_Jewelry"></datalist>
+  <template id="rule-template"><fieldset class="rule"><legend>Aturan</legend>
+    <div class="fields conditions">
+      <label class="field-label">Judul mengandung<input name="title_contains" maxlength="100" placeholder="mis. bluetooth"></label>
+      <label class="field-label">Kategori persis<input name="category" list="categories" maxlength="80" pattern="[A-Za-z0-9_]{1,80}" placeholder="Semua kategori"></label>
+      <label class="field-label">Harga min. (USD)<input name="min_usd" type="number" min="0" max="9999999999.99" step="0.01" placeholder="Tanpa batas"></label>
+      <label class="field-label">Harga maks. (USD)<input name="max_usd" type="number" min="0" max="9999999999.99" step="0.01" placeholder="Tanpa batas"></label>
+    </div>
+    <div class="rule-actions"><label class="field-label">Poin<input name="points" type="number" min="-100" max="100" value="5" required></label>
+    <button type="button" class="text-button remove-rule">Hapus aturan</button></div>
+  </fieldset></template>
+</main>
+</body></html>

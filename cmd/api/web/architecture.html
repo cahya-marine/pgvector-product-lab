@@ -1,0 +1,297 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Architecture Workbench · Catalog Lab</title>
+  <link rel="stylesheet" href="/assets/app.css">
+  <link rel="stylesheet" href="/assets/architecture.css">
+  <script src="/assets/learning.js" defer></script>
+  <script src="/assets/architecture.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="shell topbar-inner">
+      <a class="brand" href="/" aria-label="Catalog Lab, halaman pencarian">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none"><path d="M3 8 12 3l9 5-9 5-9-5Zm0 4 9 5 9-5M3 16l9 5 9-5" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/></svg>
+        </span>
+        <span>Catalog<span class="brand-accent">Lab</span><small>VECTOR SEARCH WORKBENCH</small></span>
+      </a>
+      <nav class="top-meta" aria-label="Halaman lab">
+        <a class="lab-link" href="/ranking#katalog">Tuning ranking</a>
+        <a class="lab-link" href="/search">← Pencarian</a>
+        <span class="status-chip" id="arch-status" role="status"><i></i><span>Mengecek runtime</span></span>
+      </nav>
+    </div>
+  </header>
+
+  <main class="shell workspace">
+    <section class="arch-hero" aria-labelledby="arch-title">
+      <div>
+        <p class="section-kicker"><span></span> CATALOG LAB / ARSITEKTUR PENCARIAN</p>
+        <h1 id="arch-title">Ke mana query<br class="hero-break"> belanja pergi?</h1>
+        <p class="hero-description">Ikuti alurnya tahap demi tahap. Lalu uji asumsi dengan data dan catat kenapa kamu memilih satu strategi.</p>
+        <a class="hero-action" href="#algoritma">Pelajari algoritma <span aria-hidden="true">↓</span></a>
+      </div>
+      <nav class="hero-nav" aria-label="Bagian lab arsitektur">
+        <a href="#algoritma"><b>01</b><span>Belajar algoritma</span><i aria-hidden="true">↗</i></a>
+        <a href="#dataset"><b>02</b><span>Dataset dan database</span><i aria-hidden="true">↗</i></a>
+        <a href="#alur"><b>03</b><span>Jalankan trace</span><i aria-hidden="true">↗</i></a>
+        <a href="#eksperimen"><b>04</b><span>Bandingkan hasil</span><i aria-hidden="true">↗</i></a>
+      </nav>
+    </section>
+
+    <section class="arch-section" id="algoritma" aria-labelledby="algorithm-title">
+      <div class="arch-heading"><div><p class="section-kicker">DARI DASAR KE LANJUTAN</p><h2 id="algorithm-title">Pilih cara mencari yang sesuai</h2></div></div>
+      <div class="card algorithm-card">
+        <fieldset class="mode-field algorithm-options" aria-label="Algoritma yang ingin dipelajari">
+          <div class="mode-options">
+            <label><input type="radio" name="lesson" value="lexical" checked><span><small>Dasar · kata</small><strong>Lexical</strong></span></label>
+            <label><input type="radio" name="lesson" value="exact"><span><small>Dasar · vektor</small><strong>Exact</strong></span></label>
+            <label><input type="radio" name="lesson" value="ann"><span><small>Lanjutan · indeks</small><strong>HNSW / ANN</strong></span></label>
+            <label><input type="radio" name="lesson" value="hybrid"><span><small>Lanjutan · gabungan</small><strong>Hybrid</strong></span></label>
+          </div>
+        </fieldset>
+        <div class="lesson-content" aria-live="polite">
+          <div><h3 id="lesson-title">Lexical</h3><p id="lesson-summary"></p></div>
+          <ol id="lesson-steps" class="lesson-steps" aria-label="Langkah algoritma"></ol>
+          <dl class="lesson-notes">
+            <div><dt>Cocok untuk</dt><dd id="lesson-fit"></dd></div>
+            <div><dt>Trade-off</dt><dd id="lesson-cost"></dd></div>
+            <div><dt>Bukti yang perlu dicek</dt><dd id="lesson-test"></dd></div>
+          </dl>
+        </div>
+        <div class="lesson-inspector">
+          <h3>Under the hood</h3>
+          <p class="hint">Klik langkah algoritma untuk menemukan bagian SQL terkait. Gunakan query dan kategori yang sama saat melihat plan atau trace.</p>
+          <form id="lesson-inspect-form">
+            <div class="lesson-inputs">
+              <label class="field-label">Query contoh<input id="lesson-query" name="q" required></label>
+              <label class="field-label">Kategori opsional<input id="lesson-category" name="category" list="arch-categories" pattern="[A-Za-z0-9_]{1,80}" placeholder="Semua kategori"></label>
+            </div>
+            <div class="lesson-actions">
+              <button type="submit" class="primary">Lihat SQL</button>
+              <button type="button" id="lesson-plan" class="secondary">Lihat execution plan</button>
+              <button type="button" id="lesson-try" class="secondary">Buka di trace ↓</button>
+              <label class="lesson-analyze"><input type="checkbox" id="lesson-analyze"> Ukur baris dan buffer aktual</label>
+            </div>
+            <p class="hint">SQL bisa dilihat tanpa katalog siap. Plan memerlukan database. Opsi aktual ikut menjalankan query.</p>
+          </form>
+          <p id="lesson-inspect-status" class="hint" role="status"></p>
+          <div id="lesson-sql-block" hidden>
+            <p class="hint" id="lesson-sql-note"></p>
+            <pre><code id="lesson-sql"></code></pre>
+          </div>
+          <div id="lesson-plan-result" hidden></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="arch-section" id="dataset" aria-labelledby="dataset-title">
+      <div class="arch-heading"><div><p class="section-kicker">KATALOG PENGUJIAN</p><h2 id="dataset-title">Ukuran data dan koneksi PostgreSQL</h2></div></div>
+      <p class="dataset-entry">Mulai dari isi satu baris produk. <a class="guide-entry" href="/ranking">Lihat cara embedding disimpan dan dicari →</a></p>
+      <div class="experiment-grid dataset-grid">
+        <div class="card dataset-card">
+          <div class="card-heading"><div><h3>Skala dataset</h3><p class="hint">Amazon Reviews 2023 · produk unik per ASIN induk</p></div><button type="button" class="small-button" id="dataset-refresh" aria-label="Perbarui jumlah produk">↻</button></div>
+          <dl class="dataset-numbers">
+            <div><dt>Produk tersimpan</dt><dd id="dataset-count">—</dd></div>
+            <div><dt>Target impor di database</dt><dd id="dataset-target">—</dd></div>
+          </dl>
+          <progress id="dataset-progress" max="1" value="0" aria-label="Progres impor dataset" hidden></progress>
+          <p class="hint" id="dataset-status" role="status">Membaca status katalog…</p>
+          <label for="dataset-size" class="field-label">Target untuk percobaan berikutnya</label>
+          <select id="dataset-size">
+            <option value="3000">3.000 · uji fungsi</option>
+            <option value="30000" selected>30.000 · kecil</option>
+            <option value="300000">300.000 · sedang</option>
+            <option value="1000000">1.000.000 · besar</option>
+            <option value="3000000">3.000.000 · skala penuh</option>
+          </select>
+          <p id="dataset-guidance" class="hint"></p>
+          <div class="command-row"><input type="text" readonly id="dataset-command" aria-label="Perintah impor untuk dijalankan di terminal"><button type="button" class="secondary" id="copy-dataset-command">Salin perintah</button></div>
+          <p class="hint" id="dataset-command-status" role="status">Jalankan perintah di terminal dari folder proyek.</p>
+        </div>
+        <div class="card database-card">
+          <h3>Koneksi database lokal</h3>
+          <p class="hint">Gunakan akun read-only ini dari psql, DBeaver, atau DataGrip di host Docker.</p>
+          <button type="button" class="secondary" id="show-db-connection" aria-expanded="false" aria-controls="db-connection">Tampilkan kredensial</button>
+          <div id="db-connection" hidden>
+            <dl class="db-fields">
+              <div><dt>Host</dt><dd id="db-host"></dd></div><div><dt>Port</dt><dd id="db-port"></dd></div>
+              <div><dt>Database</dt><dd id="db-name"></dd></div><div><dt>User</dt><dd id="db-user"></dd></div>
+            </dl>
+            <label for="db-password" class="field-label">Password</label>
+            <div class="command-row"><input type="text" readonly id="db-password" autocomplete="off" spellcheck="false"><button type="button" class="secondary" id="copy-db-password">Salin</button></div>
+            <label for="db-psql" class="field-label">Perintah psql</label>
+            <div class="command-row"><input type="text" readonly id="db-psql"><button type="button" class="secondary" id="copy-db-psql">Salin</button></div>
+          </div>
+          <p id="db-connection-status" class="hint" role="status"></p>
+        </div>
+      </div>
+    </section>
+
+    <section class="arch-section" id="alur" aria-labelledby="flow-title">
+      <div class="arch-heading"><div><p class="section-kicker">TRACE QUERY</p><h2 id="flow-title">Ikuti perjalanan satu query</h2></div><span class="sub-badge">KATALOG POSTGRESQL</span></div>
+
+      <div class="journey">
+        <form id="journey-form">
+          <div class="journey-toolbar">
+            <label class="field-label journey-query" for="journey-query">Query produk
+              <input id="journey-query" name="q" value="wireless noise cancelling headphones" required>
+            </label>
+            <label class="field-label journey-mode">Mode
+              <select id="journey-mode" name="mode">
+                <option value="hybrid">Hybrid</option><option value="ann">HNSW / ANN</option><option value="exact">Exact</option><option value="lexical">Lexical</option>
+              </select>
+            </label>
+            <button type="button" class="journey-play" id="journey-play" aria-controls="journey-steps"><span id="journey-play-icon" aria-hidden="true">▶</span><span id="journey-play-label">Jalankan trace</span></button>
+          </div>
+          <details class="experiment-settings trace-filters">
+            <summary>Filter trace dan Top K <span aria-hidden="true">+</span></summary>
+            <div class="experiment-fields">
+              <label class="field-label">Kategori <input name="category" list="arch-categories" placeholder="Semua" pattern="[A-Za-z0-9_]{1,80}"></label>
+              <label class="field-label">Harga min. (USD) <input name="min_price" type="number" min="0" max="9999999999.99" step="0.01"></label>
+              <label class="field-label">Harga maks. (USD) <input name="max_price" type="number" min="0" max="9999999999.99" step="0.01"></label>
+              <label class="field-label">Top K <input name="limit" type="number" min="1" max="50" step="1" value="5" required></label>
+              <label class="field-label">Kandidat <input name="candidates" type="number" min="1" max="250" step="1" value="100" required></label>
+              <label class="field-label">ef_search <input name="ef_search" type="number" min="1" max="1000" step="1" value="100" required></label>
+            </div>
+          </details>
+        </form>
+        <div class="trace-status">
+          <p id="trace-status" role="status">Jalankan trace untuk mengambil hasil dari PostgreSQL.</p>
+          <div class="trace-controls">
+            <label for="journey-speed">Kecepatan replay</label>
+            <select id="journey-speed" disabled><option value="0.5">0,5×</option><option value="1" selected>1×</option><option value="2">2×</option></select>
+            <button type="button" class="secondary" id="journey-replay" disabled>Putar ulang trace</button>
+          </div>
+        </div>
+
+        <div id="trace-timeline" class="trace-timeline" hidden>
+          <label for="journey-cursor">Event terekam</label>
+          <input id="journey-cursor" type="range" min="0" max="1" step="1" value="0">
+          <output id="journey-cursor-label" for="journey-cursor"></output>
+        </div>
+
+        <div class="journey-board">
+          <div class="journey-track-header">
+            <span><i></i> JALUR REQUEST</span><p id="journey-position">Tahap 1 dari 4</p>
+          </div>
+          <div class="flow-buttons" id="journey-steps" aria-label="Tahap arsitektur">
+            <button type="button" data-flow="api" aria-pressed="true"><span class="flow-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 6 3 12l6 6m6-12 6 6-6 6m-2-14-2 16"/></svg></span><span class="flow-node-label"><strong>API Go</strong><small>Validasi request</small><small class="node-trace"></small></span></button>
+            <button type="button" data-flow="embed" aria-pressed="false"><span class="flow-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 20V4m0 16h16M7 17 17 7m-5 0h5v5"/><circle cx="12" cy="12" r="1"/></svg></span><span class="flow-node-label"><strong>Embedding</strong><small id="journey-embed-label">Vektor 384D</small><small class="node-trace"></small></span></button>
+            <button type="button" data-flow="retrieve" aria-pressed="false"><span class="flow-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3"/></svg></span><span class="flow-node-label"><strong>Retrieval</strong><small id="journey-retrieve-label">ANN + lexical</small><small class="node-trace"></small></span></button>
+            <button type="button" data-flow="rank" aria-pressed="false"><span class="flow-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 6h14M5 12h10M5 18h6"/><circle cx="18" cy="18" r="2"/></svg></span><span class="flow-node-label"><strong>Ranking</strong><small id="journey-rank-label">Rerank + RRF</small><small class="node-trace"></small></span></button>
+            <span class="flow-packet" id="flow-packet" aria-hidden="true" hidden></span>
+          </div>
+          <div class="offline-track"><div><span>JALUR OFFLINE</span><p>Menyiapkan katalog sebelum request datang.</p></div><button type="button" data-flow="ingest" aria-pressed="false"><span aria-hidden="true">⤓</span> Lihat ingest</button></div>
+        </div>
+
+        <div class="flow-detail" id="journey-detail">
+          <div class="journey-explanation"><p class="section-kicker" id="flow-kind">TAHAP 01 · API</p><h3 id="flow-name">Batas beban pada API Go</h3><p id="flow-mechanism"></p></div>
+          <dl class="journey-io">
+            <div><dt>MASUK</dt><dd id="flow-input"></dd></div>
+            <div><dt>KELUAR</dt><dd id="flow-output"></dd></div>
+          </dl>
+          <div id="stage-trace" class="stage-trace" hidden></div>
+          <div class="journey-evidence">
+            <details><summary>Kenapa dipilih dan apa risikonya?</summary><p id="flow-tradeoff"></p></details>
+            <details><summary>Bukti yang perlu dicek</summary><p id="flow-evidence"></p></details>
+          </div>
+        </div>
+        <section id="trace-results" class="trace-results" aria-labelledby="trace-results-title" hidden>
+          <div class="arch-heading"><div><p class="section-kicker">HASIL DARI POSTGRESQL</p><h3 id="trace-results-title">Produk yang benar-benar dikembalikan</h3></div><span id="trace-count" class="sub-badge"></span></div>
+          <p class="hint">Sumber katalog Amazon Reviews 2023. Deskripsi tersimpan menggabungkan fitur dan deskripsi sumber, hingga 1.500 karakter.</p>
+          <ol id="trace-products"></ol>
+        </section>
+        <div class="journey-footer"><p>Waktu berasal dari server. Pemutaran ulang memperlambat event agar bisa diperiksa.</p><a href="#eksperimen">Bandingkan dengan eksperimen A/B <span aria-hidden="true">↗</span></a></div>
+        <p class="sr-only" id="journey-announcement" role="status"></p>
+      </div>
+    </section>
+
+    <section class="arch-section" id="eksperimen" aria-labelledby="experiment-title">
+      <div class="arch-heading"><div><p class="section-kicker">EKSPERIMEN TERKONTROL</p><h2 id="experiment-title">Uji satu hipotesis</h2></div><span class="sub-badge">API &amp; POSTGRESQL LANGSUNG</span></div>
+      <div class="experiment-grid">
+        <form class="card experiment-form" id="experiment-form">
+          <label class="field-label">Skenario
+            <select id="scenario">
+              <option value="accuracy">Recall dan latensi · Exact vs ANN</option>
+              <option value="ef">Biaya tuning · ef_search 40 vs 200</option>
+              <option value="filter">Selektivitas · tanpa filter vs dengan filter</option>
+              <option value="relevance">Ranking · Lexical vs Hybrid</option>
+            </select>
+          </label>
+          <label class="field-label">Query belanja
+            <input id="experiment-query" name="q" value="wireless noise cancelling headphones" required>
+          </label>
+          <div class="experiment-fields">
+            <label class="field-label">Kategori <input name="category" list="arch-categories" placeholder="Semua" pattern="[A-Za-z0-9_]{1,80}"></label>
+            <datalist id="arch-categories"><option value="Electronics"><option value="Home_and_Kitchen"><option value="Clothing_Shoes_and_Jewelry"></datalist>
+            <label class="field-label">Harga min. (USD) <input name="min_price" type="number" min="0" max="9999999999.99" step="0.01" placeholder="Bebas"></label>
+            <label class="field-label">Harga maks. (USD) <input name="max_price" type="number" min="0" max="9999999999.99" step="0.01" placeholder="Bebas"></label>
+            <label class="field-label">Top K <input name="limit" type="number" min="1" max="50" step="1" value="10" required></label>
+          </div>
+          <details class="experiment-settings">
+            <summary>Parameter lanjutan <span aria-hidden="true">+</span></summary>
+            <div class="experiment-fields">
+              <label class="field-label">Kandidat <input name="candidates" type="number" min="1" max="250" step="1" value="100" required></label>
+              <label class="field-label">ef_search <input name="ef_search" type="number" min="1" max="1000" step="1" value="100" required></label>
+            </div>
+            <label class="check-line"><input id="analyze-plan" type="checkbox"><span><strong>Ambil actual rows &amp; buffers</strong><small>Jalankan EXPLAIN ANALYZE sesudah pengukuran A/B. Bisa menambah beban DB.</small></span></label>
+          </details>
+          <button class="primary run-button" type="submit" id="run-experiment">Jalankan eksperimen <span aria-hidden="true">↗</span></button>
+          <p class="hint">Tiga pengulangan per varian, satu request pada satu waktu.</p>
+        </form>
+        <aside class="telemetry hypothesis">
+          <p class="section-kicker">HIPOTESIS YANG DIUJI</p>
+          <h3 id="scenario-title"></h3>
+          <p id="scenario-question"></p>
+          <div class="variant-label"><span>A</span><strong id="variant-a"></strong></div>
+          <div class="variant-label"><span>B</span><strong id="variant-b"></strong></div>
+          <p class="hypothesis-note" id="scenario-interpretation"></p>
+        </aside>
+      </div>
+      <div class="experiment-state">
+        <p id="experiment-progress" class="experiment-progress" role="status">Belum ada pengukuran.</p>
+        <progress id="experiment-meter" max="8" value="0" aria-label="Progres eksperimen" hidden></progress>
+      </div>
+      <div id="experiment-evidence" class="card experiment-evidence" hidden></div>
+      <div id="plan-evidence" class="plan-grid" hidden></div>
+    </section>
+
+    <section class="arch-section" id="keputusan" aria-labelledby="decision-title">
+      <div class="arch-heading"><div><p class="section-kicker">DECISION RECORD</p><h2 id="decision-title">Tulis keputusan dan syarat berlakunya</h2></div><span class="sub-badge">DRAF ADR · MARKDOWN</span></div>
+      <details class="card options-guide">
+        <summary>Bandingkan opsi dan bukti yang harus dipenuhi</summary>
+        <dl>
+          <div><dt>Exact</dt><dd>Pertahankan sebagai baseline dan pertimbangkan sebagai jalur utama untuk subset kecil jika p95 masih memenuhi target. Ukur seberapa banyak baris yang lolos filter dan harus diberi skor.</dd></div>
+          <div><dt>HNSW / ANN</dt><dd>Pilih ketika Exact gagal memenuhi target latensi dan recall per segmen query masih diterima. Catat ukuran indeks, waktu build, serta dampak filter selektif.</dd></div>
+          <div><dt>Lexical</dt><dd>Jadikan baseline untuk SKU, merek, atau istilah presisi. Ukur kualitas pada query yang memerlukan sinonim dan pemahaman maksud belanja.</dd></div>
+          <div><dt>Hybrid</dt><dd>Terima biaya cabang tambahan jika penilaian hasil pada query berlabel menunjukkan peningkatan relevansi yang cukup. Uji p95 dan error rate di beban yang sama.</dd></div>
+        </dl>
+      </details>
+      <div class="decision-grid">
+        <aside class="card decision-prompts">
+          <h3>Pertanyaan sebelum memilih</h3>
+          <ol>
+            <li><strong>Target apa yang terikat?</strong><p>Tetapkan p95, QPS, recall atau relevansi, dan biaya memori di beban yang sama.</p></li>
+            <li><strong>Trade-off mana yang diterima?</strong><p>Bandingkan biaya indeks, akurasi kandidat, dan operasional. Catat asumsi tentang distribusi filter dan query.</p></li>
+            <li><strong>Bukti apa yang membatalkan keputusan?</strong><p>Pasang ambang untuk mengulang eksperimen, misalnya saat recall turun pada kategori kecil atau p95 melewati SLO.</p></li>
+          </ol>
+        </aside>
+        <div class="card decision-draft">
+          <label class="field-label" for="adr-draft">Draf keputusanmu</label>
+          <textarea id="adr-draft" rows="12" spellcheck="false"></textarea>
+          <div class="draft-actions">
+            <button type="button" class="secondary" id="attach-evidence" disabled>Sisipkan bukti terakhir</button>
+            <button type="button" class="secondary" id="copy-adr">Salin Markdown</button>
+          </div>
+          <p class="hint" id="adr-status" role="status">Draf disimpan di tab ini selama halaman terbuka.</p>
+        </div>
+      </div>
+    </section>
+    <footer>Referensi <span>·</span> <a href="https://www.postgresql.org/docs/17/using-explain.html">PostgreSQL EXPLAIN</a> <span>·</span> <a href="https://github.com/pgvector/pgvector#hnsw">pgvector HNSW</a></footer>
+  </main>
+</body>
+</html>

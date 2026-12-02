@@ -1,0 +1,2713 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "CatalogLab API",
+    "version": "1.0.0",
+    "description": "Pencarian katalog PostgreSQL + pgvector dan pemeriksaan master barang pengadaan. Gunakan Try it out untuk mengirim request ke instance CatalogLab yang sedang dibuka."
+  },
+  "servers": [
+    {
+      "url": "/",
+      "description": "Instance CatalogLab aktif"
+    }
+  ],
+  "tags": [
+    {
+      "name": "Pengadaan"
+    },
+    {
+      "name": "Pencarian"
+    },
+    {
+      "name": "Diagnostik"
+    },
+    {
+      "name": "Status"
+    }
+  ],
+  "paths": {
+    "/healthz": {
+      "get": {
+        "operationId": "getHealth",
+        "tags": [
+          "Status"
+        ],
+        "summary": "Periksa liveness API",
+        "responses": {
+          "200": {
+            "description": "Berhasil.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Liveness"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/readyz": {
+      "get": {
+        "operationId": "getReadiness",
+        "tags": [
+          "Status"
+        ],
+        "summary": "Periksa kesiapan katalog dan embedding",
+        "responses": {
+          "200": {
+            "description": "Berhasil.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Readiness"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Katalog, database, atau embedder belum siap. Dapat juga terjadi saat kapasitas penuh.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/procurement/check": {
+      "post": {
+        "operationId": "checkProcurementDraft",
+        "tags": [
+          "Pengadaan"
+        ],
+        "summary": "Cek duplikat dan kemiripan barang",
+        "responses": {
+          "200": {
+            "description": "Berhasil.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcurementCheck"
+                },
+                "example": {
+                  "status": "review",
+                  "total": 1,
+                  "size_mm": "",
+                  "matches": [
+                    {
+                      "sku": "PROC-002",
+                      "name": "Wireless travel headphones",
+                      "category": "Electronics",
+                      "family": "",
+                      "size_mm": "",
+                      "material": "",
+                      "specification": "",
+                      "kind": "similar_title",
+                      "material_diff": false,
+                      "specification_diff": false,
+                      "rank": 1,
+                      "confidence_score": 50,
+                      "signals": {
+                        "title": 1,
+                        "description": 0,
+                        "category": 1
+                      }
+                    }
+                  ],
+                  "review_key": "contoh-token-dari-respons-cek",
+                  "reference": {
+                    "status": "ready",
+                    "products": 1000000,
+                    "matches": [
+                      {
+                        "asin": "B08ABCDE12",
+                        "title": "Wireless headphones",
+                        "description": "Bluetooth headphones.",
+                        "category": "Electronics",
+                        "price_usd": 48,
+                        "evidence": "description_terms",
+                        "signals": {
+                          "title": 0.6666666666666666,
+                          "description": 0.5,
+                          "category": 1
+                        },
+                        "description_match": {
+                          "in_description": [
+                            "bluetooth",
+                            "headphones"
+                          ],
+                          "missing": [
+                            "folding",
+                            "headband"
+                          ]
+                        },
+                        "rank": 1,
+                        "confidence_score": 60
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Parameter atau body tidak valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Content-Type harus application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Katalog, database, atau embedder belum siap. Dapat juga terjadi saat kapasitas penuh.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Request melampaui batas waktu.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            }
+          }
+        },
+        "description": "Pemeriksaan opsional. Status review memberi saran yang dapat diabaikan. Status duplicate berarti SKU internal sudah digunakan.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProcurementDraft"
+              },
+              "example": {
+                "sku": "PROC-001",
+                "title": "Wireless travel headphones",
+                "category": "Electronics",
+                "description": "Bluetooth headphones with a folding headband.",
+                "price": "49.00"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/procurement/items": {
+      "post": {
+        "operationId": "createProcurementItem",
+        "tags": [
+          "Pengadaan"
+        ],
+        "summary": "Simpan barang ke master pengadaan",
+        "responses": {
+          "201": {
+            "description": "Barang tersimpan. Status ready berarti vektor sudah tersedia, pending berarti worker akan memprosesnya.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedProcurementItem"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Parameter atau body tidak valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Content-Type harus application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database pengadaan belum tersedia atau kapasitas API penuh.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Request melampaui batas waktu.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "SKU internal sudah digunakan, termasuk bila permintaan lain menyimpannya lebih dahulu.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ProcurementCheck"
+                    },
+                    {
+                      "$ref": "#/components/schemas/APIError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "description": "Simpan langsung menggunakan SKU internal unik. Kecocokan judul, ASIN, spesifikasi, dan hasil ranking adalah saran opsional. ASIN yang diisi harus ada di katalog.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveProcurementItem"
+              },
+              "example": {
+                "sku": "PROC-001",
+                "title": "Wireless travel headphones",
+                "category": "Electronics",
+                "description": "Bluetooth headphones with a folding headband.",
+                "price": "49.00"
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "operationId": "listSavedProcurementItems",
+        "tags": [
+          "Pengadaan"
+        ],
+        "summary": "Lihat 10 barang pengadaan terbaru",
+        "description": "Daftar master pengadaan berdasarkan ID terbesar. Katalog impor berada pada tabel terpisah.",
+        "responses": {
+          "200": {
+            "description": "Barang tersimpan. Daftar kosong jika master belum berisi barang.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "maxItems": 10,
+                      "items": {
+                        "$ref": "#/components/schemas/SavedProcurementItem"
+                      }
+                    }
+                  },
+                  "required": [
+                    "items"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Katalog, database, atau embedder belum siap. Dapat juga terjadi saat kapasitas penuh.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Request melampaui batas waktu.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/search": {
+      "get": {
+        "operationId": "searchProducts",
+        "tags": [
+          "Pencarian"
+        ],
+        "summary": "Cari produk",
+        "responses": {
+          "200": {
+            "description": "Berhasil.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Parameter atau body tidak valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Katalog, database, atau embedder belum siap. Dapat juga terjadi saat kapasitas penuh.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Request melampaui batas waktu.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256,
+              "example": "wireless headphones"
+            },
+            "required": true,
+            "description": "Kata kunci pencarian."
+          },
+          {
+            "name": "mode",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "hybrid",
+                "ann",
+                "exact",
+                "lexical"
+              ],
+              "default": "hybrid"
+            },
+            "description": "Hybrid menggabungkan ANN dan pencarian kata dengan RRF."
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_]{1,80}$"
+            },
+            "description": "Filter kategori, misalnya Electronics."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 10
+            },
+            "description": "Jumlah hasil akhir."
+          },
+          {
+            "name": "candidates",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 250,
+              "default": 100
+            },
+            "description": "Jumlah kandidat. Minimal sebesar limit."
+          },
+          {
+            "name": "ef_search",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000,
+              "default": 100
+            },
+            "description": "Parameter HNSW untuk mode ANN dan Hybrid."
+          },
+          {
+            "name": "min_price",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]{1,10}([.][0-9]{1,2})?$",
+              "example": "20.00"
+            },
+            "description": "Harga minimum USD."
+          },
+          {
+            "name": "max_price",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]{1,10}([.][0-9]{1,2})?$",
+              "example": "20.00"
+            },
+            "description": "Harga maksimum USD."
+          }
+        ]
+      }
+    },
+    "/v1/search/rank": {
+      "post": {
+        "operationId": "rankProducts",
+        "tags": [
+          "Pencarian"
+        ],
+        "summary": "Cari dan atur ulang urutan produk",
+        "responses": {
+          "200": {
+            "description": "Berhasil.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RankedResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Parameter atau body tidak valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Katalog, database, atau embedder belum siap. Dapat juga terjadi saat kapasitas penuh.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Request melampaui batas waktu.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256,
+              "example": "wireless headphones"
+            },
+            "required": true,
+            "description": "Kata kunci pencarian."
+          },
+          {
+            "name": "mode",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "hybrid",
+                "ann",
+                "exact",
+                "lexical"
+              ],
+              "default": "hybrid"
+            },
+            "description": "Hybrid menggabungkan ANN dan pencarian kata dengan RRF."
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_]{1,80}$"
+            },
+            "description": "Filter kategori, misalnya Electronics."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 10
+            },
+            "description": "Jumlah hasil akhir."
+          },
+          {
+            "name": "candidates",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 250,
+              "default": 100
+            },
+            "description": "Jumlah kandidat. Minimal sebesar limit."
+          },
+          {
+            "name": "ef_search",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000,
+              "default": 100
+            },
+            "description": "Parameter HNSW untuk mode ANN dan Hybrid."
+          },
+          {
+            "name": "min_price",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]{1,10}([.][0-9]{1,2})?$",
+              "example": "20.00"
+            },
+            "description": "Harga minimum USD."
+          },
+          {
+            "name": "max_price",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]{1,10}([.][0-9]{1,2})?$",
+              "example": "20.00"
+            },
+            "description": "Harga maksimum USD."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RankingPolicy"
+              },
+              "example": {
+                "window": 50,
+                "rules": [
+                  {
+                    "max_usd": 50,
+                    "points": 5
+                  }
+                ],
+                "column_weights": {
+                  "title": 7,
+                  "description": 3
+                },
+                "include_candidates": true
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/products/{asin}": {
+      "get": {
+        "operationId": "getProduct",
+        "tags": [
+          "Pencarian"
+        ],
+        "summary": "Ambil produk melalui ASIN",
+        "responses": {
+          "200": {
+            "description": "Berhasil.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Product"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Parameter atau body tidak valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Produk tidak ditemukan atau fitur dinonaktifkan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Katalog, database, atau embedder belum siap. Dapat juga terjadi saat kapasitas penuh.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Request melampaui batas waktu.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "asin",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9]{10}$",
+              "example": "B08ABCDE12"
+            },
+            "required": true
+          }
+        ]
+      }
+    },
+    "/v1/search/sql": {
+      "get": {
+        "operationId": "previewSearchSQL",
+        "tags": [
+          "Diagnostik"
+        ],
+        "summary": "Lihat template SQL pencarian",
+        "responses": {
+          "200": {
+            "description": "Berhasil.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SQLPreview"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Parameter atau body tidak valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            }
+          }
+        },
+        "description": "Menyusun template SQL tanpa menjalankan pencarian di PostgreSQL.",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256,
+              "example": "wireless headphones"
+            },
+            "required": true,
+            "description": "Kata kunci pencarian."
+          },
+          {
+            "name": "mode",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "hybrid",
+                "ann",
+                "exact",
+                "lexical"
+              ],
+              "default": "hybrid"
+            },
+            "description": "Hybrid menggabungkan ANN dan pencarian kata dengan RRF."
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_]{1,80}$"
+            },
+            "description": "Filter kategori, misalnya Electronics."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 10
+            },
+            "description": "Jumlah hasil akhir."
+          },
+          {
+            "name": "candidates",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 250,
+              "default": 100
+            },
+            "description": "Jumlah kandidat. Minimal sebesar limit."
+          },
+          {
+            "name": "ef_search",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000,
+              "default": 100
+            },
+            "description": "Parameter HNSW untuk mode ANN dan Hybrid."
+          },
+          {
+            "name": "min_price",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]{1,10}([.][0-9]{1,2})?$",
+              "example": "20.00"
+            },
+            "description": "Harga minimum USD."
+          },
+          {
+            "name": "max_price",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]{1,10}([.][0-9]{1,2})?$",
+              "example": "20.00"
+            },
+            "description": "Harga maksimum USD."
+          }
+        ]
+      }
+    },
+    "/v1/search/explain": {
+      "get": {
+        "operationId": "explainSearch",
+        "tags": [
+          "Diagnostik"
+        ],
+        "summary": "Lihat rencana eksekusi PostgreSQL",
+        "responses": {
+          "200": {
+            "description": "Berhasil.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExplainResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Parameter atau body tidak valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Katalog, database, atau embedder belum siap. Dapat juga terjadi saat kapasitas penuh.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Request melampaui batas waktu.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256,
+              "example": "wireless headphones"
+            },
+            "required": true,
+            "description": "Kata kunci pencarian."
+          },
+          {
+            "name": "mode",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "hybrid",
+                "ann",
+                "exact",
+                "lexical"
+              ],
+              "default": "hybrid"
+            },
+            "description": "Hybrid menggabungkan ANN dan pencarian kata dengan RRF."
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_]{1,80}$"
+            },
+            "description": "Filter kategori, misalnya Electronics."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 10
+            },
+            "description": "Jumlah hasil akhir."
+          },
+          {
+            "name": "candidates",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 250,
+              "default": 100
+            },
+            "description": "Jumlah kandidat. Minimal sebesar limit."
+          },
+          {
+            "name": "ef_search",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000,
+              "default": 100
+            },
+            "description": "Parameter HNSW untuk mode ANN dan Hybrid."
+          },
+          {
+            "name": "min_price",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]{1,10}([.][0-9]{1,2})?$",
+              "example": "20.00"
+            },
+            "description": "Harga minimum USD."
+          },
+          {
+            "name": "max_price",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]{1,10}([.][0-9]{1,2})?$",
+              "example": "20.00"
+            },
+            "description": "Harga maksimum USD."
+          },
+          {
+            "name": "analyze",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "enum": [
+                0,
+                1
+              ],
+              "default": 0
+            },
+            "description": "Nilai 1 menjalankan EXPLAIN ANALYZE."
+          }
+        ]
+      }
+    },
+    "/v1/search/trace": {
+      "get": {
+        "operationId": "traceSearch",
+        "tags": [
+          "Diagnostik"
+        ],
+        "summary": "Ikuti tahapan pencarian",
+        "responses": {
+          "200": {
+            "description": "Stream event dengan stage, state, elapsed_ms dan data opsional.",
+            "content": {
+              "application/x-ndjson": {
+                "schema": {
+                  "type": "string"
+                },
+                "example": "{\"stage\":\"api\",\"state\":\"started\",\"elapsed_ms\":0.12,\"data\":{\"query\":\"wireless headphones\",\"mode\":\"lexical\",\"limit\":10}}\n{\"stage\":\"api\",\"state\":\"completed\",\"elapsed_ms\":0.45}\n"
+              }
+            }
+          },
+          "400": {
+            "description": "Parameter atau body tidak valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server tidak dapat membuka stream.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Katalog, database, atau embedder belum siap. Dapat juga terjadi saat kapasitas penuh.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            }
+          }
+        },
+        "description": "Satu objek JSON per baris. Jika proses gagal setelah stream terbuka, server mengirim event failed di dalam stream.",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256,
+              "example": "wireless headphones"
+            },
+            "required": true,
+            "description": "Kata kunci pencarian."
+          },
+          {
+            "name": "mode",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "hybrid",
+                "ann",
+                "exact",
+                "lexical"
+              ],
+              "default": "hybrid"
+            },
+            "description": "Hybrid menggabungkan ANN dan pencarian kata dengan RRF."
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_]{1,80}$"
+            },
+            "description": "Filter kategori, misalnya Electronics."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 10
+            },
+            "description": "Jumlah hasil akhir."
+          },
+          {
+            "name": "candidates",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 250,
+              "default": 100
+            },
+            "description": "Jumlah kandidat. Minimal sebesar limit."
+          },
+          {
+            "name": "ef_search",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000,
+              "default": 100
+            },
+            "description": "Parameter HNSW untuk mode ANN dan Hybrid."
+          },
+          {
+            "name": "min_price",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]{1,10}([.][0-9]{1,2})?$",
+              "example": "20.00"
+            },
+            "description": "Harga minimum USD."
+          },
+          {
+            "name": "max_price",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]{1,10}([.][0-9]{1,2})?$",
+              "example": "20.00"
+            },
+            "description": "Harga maksimum USD."
+          }
+        ]
+      }
+    },
+    "/v1/observability": {
+      "get": {
+        "operationId": "getObservability",
+        "tags": [
+          "Status"
+        ],
+        "summary": "Lihat metrik API dan katalog",
+        "responses": {
+          "200": {
+            "description": "Berhasil.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Observability"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/lab/database": {
+      "post": {
+        "operationId": "getLocalDatabaseDetails",
+        "tags": [
+          "Diagnostik"
+        ],
+        "summary": "Lihat detail koneksi database lab",
+        "responses": {
+          "200": {
+            "description": "Berhasil.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocalDatabaseConnection"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Hanya untuk permintaan same-origin dari localhost.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Produk tidak ditemukan atau fitur dinonaktifkan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            }
+          }
+        },
+        "description": "Tersedia apabila LAB_DB_CONNECTION_UI aktif. Endpoint memerlukan Origin yang sama dan host loopback.",
+        "parameters": [
+          {
+            "name": "X-CatalogLab-Local",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ],
+              "default": "1"
+            },
+            "required": true
+          }
+        ]
+      }
+    },
+    "/v1/procurement/calibrate": {
+      "post": {
+        "operationId": "calibrateProcurementRanking",
+        "tags": [
+          "Pengadaan"
+        ],
+        "summary": "Uji bobot pada sampel katalog aktif",
+        "description": "Uji enam profil menggunakan maksimal 48 pencarian ulang produk, dengan ASIN asal disembunyikan. Respons memuat MRR@12 pada data latih dan validasi. Status insufficient berarti sampel kompetitif belum mencukupi.",
+        "responses": {
+          "200": {
+            "description": "Hasil kalibrasi katalog.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogCalibration"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Katalog, database, atau embedder belum siap. Dapat juga terjadi saat kapasitas penuh.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Request melampaui batas waktu.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "APIError": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "invalid_input"
+          },
+          "message": {
+            "type": "string",
+            "example": "Formulir JSON tidak valid."
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ]
+      },
+      "Liveness": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok"
+            ]
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "Readiness": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ready"
+            ]
+          },
+          "embedding_version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "embedding_version"
+        ]
+      },
+      "ProcurementDraft": {
+        "type": "object",
+        "properties": {
+          "sku": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}$",
+            "example": "PROC-001"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 500,
+            "example": "Wireless travel headphones"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "Alias lama untuk title. Bila keduanya diisi, nilainya harus sama."
+          },
+          "category": {
+            "type": "string",
+            "maxLength": 80,
+            "example": "Electronics"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 1500,
+            "example": "Bluetooth headphones with a folding headband."
+          },
+          "price": {
+            "type": "string",
+            "pattern": "^([0-9]{1,10}([.,][0-9]{1,2})?)?$",
+            "description": "Harga USD dalam string desimal. Kosong berarti harga tidak diisi.",
+            "example": "49.00"
+          },
+          "asin": {
+            "type": "string",
+            "pattern": "^([A-Za-z0-9]{10})?$",
+            "description": "ASIN produk yang sudah ada di katalog. Boleh dikosongkan."
+          },
+          "family": {
+            "type": "string",
+            "maxLength": 80,
+            "description": "Field opsional untuk kompatibilitas integrasi lama."
+          },
+          "size": {
+            "type": "string",
+            "pattern": "^([0-9]{1,7}([.,][0-9]{1,3})?)?$",
+            "description": "Field opsional untuk kompatibilitas integrasi lama."
+          },
+          "unit": {
+            "type": "string",
+            "enum": [
+              "mm",
+              "cm",
+              "m",
+              ""
+            ],
+            "description": "Field opsional untuk kompatibilitas integrasi lama."
+          },
+          "material": {
+            "type": "string",
+            "maxLength": 80,
+            "description": "Field opsional untuk kompatibilitas integrasi lama."
+          },
+          "specification": {
+            "type": "string",
+            "maxLength": 160,
+            "description": "Field opsional untuk kompatibilitas integrasi lama."
+          }
+        },
+        "additionalProperties": false,
+        "anyOf": [
+          {
+            "required": [
+              "title"
+            ]
+          },
+          {
+            "required": [
+              "name"
+            ]
+          }
+        ],
+        "description": "SKU dan salah satu dari title atau name wajib. Jika detail spesifikasi dipakai, isi family, size, unit, dan material. Ukuran 100 mm sama dengan 10 cm.",
+        "required": [
+          "sku"
+        ]
+      },
+      "SaveProcurementItem": {
+        "type": "object",
+        "properties": {
+          "sku": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}$",
+            "example": "PROC-001"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 500,
+            "example": "Wireless travel headphones"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "Alias lama untuk title. Bila keduanya diisi, nilainya harus sama."
+          },
+          "category": {
+            "type": "string",
+            "maxLength": 80,
+            "example": "Electronics"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 1500,
+            "example": "Bluetooth headphones with a folding headband."
+          },
+          "price": {
+            "type": "string",
+            "pattern": "^([0-9]{1,10}([.,][0-9]{1,2})?)?$",
+            "description": "Harga USD dalam string desimal. Kosong berarti harga tidak diisi.",
+            "example": "49.00"
+          },
+          "asin": {
+            "type": "string",
+            "pattern": "^([A-Za-z0-9]{10})?$",
+            "description": "ASIN produk yang sudah ada di katalog. Boleh dikosongkan."
+          },
+          "family": {
+            "type": "string",
+            "maxLength": 80,
+            "description": "Field opsional untuk kompatibilitas integrasi lama."
+          },
+          "size": {
+            "type": "string",
+            "pattern": "^([0-9]{1,7}([.,][0-9]{1,3})?)?$",
+            "description": "Field opsional untuk kompatibilitas integrasi lama."
+          },
+          "unit": {
+            "type": "string",
+            "enum": [
+              "mm",
+              "cm",
+              "m",
+              ""
+            ],
+            "description": "Field opsional untuk kompatibilitas integrasi lama."
+          },
+          "material": {
+            "type": "string",
+            "maxLength": 80,
+            "description": "Field opsional untuk kompatibilitas integrasi lama."
+          },
+          "specification": {
+            "type": "string",
+            "maxLength": 160,
+            "description": "Field opsional untuk kompatibilitas integrasi lama."
+          },
+          "review_key": {
+            "type": "string",
+            "description": "Parameter kompatibilitas klien lama. Opsional.",
+            "deprecated": true
+          },
+          "variant_reason": {
+            "type": "string",
+            "maxLength": 300,
+            "description": "Catatan varian opsional."
+          }
+        },
+        "additionalProperties": false,
+        "anyOf": [
+          {
+            "required": [
+              "title"
+            ]
+          },
+          {
+            "required": [
+              "name"
+            ]
+          }
+        ],
+        "description": "SKU dan salah satu dari title atau name wajib. Jika detail spesifikasi dipakai, isi family, size, unit, dan material. Ukuran 100 mm sama dengan 10 cm.",
+        "required": [
+          "sku"
+        ]
+      },
+      "ProcurementMatch": {
+        "type": "object",
+        "properties": {
+          "sku": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "asin": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9]{10}$",
+            "example": "B08ABCDE12"
+          },
+          "category": {
+            "type": "string"
+          },
+          "family": {
+            "type": "string"
+          },
+          "size_mm": {
+            "type": "string"
+          },
+          "material": {
+            "type": "string"
+          },
+          "specification": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "same_sku",
+              "same_asin",
+              "same_spec",
+              "similar_spec",
+              "similar_title",
+              "semantic"
+            ]
+          },
+          "material_diff": {
+            "type": "boolean"
+          },
+          "specification_diff": {
+            "type": "boolean"
+          },
+          "rank": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Peringkat dalam daftar sumber ini, menggunakan bobot awal."
+          },
+          "confidence_score": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 0,
+            "maximum": 100,
+            "description": "Skor kecocokan field menggunakan bobot awal. Null bila tidak ada sinyal aktif."
+          },
+          "signals": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "description": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "category": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            },
+            "additionalProperties": false
+          },
+          "cosine_similarity": {
+            "type": "number",
+            "minimum": -1,
+            "maximum": 1,
+            "description": "Kosinus pasangan embedding untuk kandidat semantik."
+          }
+        },
+        "required": [
+          "sku",
+          "name",
+          "family",
+          "size_mm",
+          "material",
+          "specification",
+          "kind",
+          "material_diff",
+          "specification_diff",
+          "rank",
+          "confidence_score",
+          "signals"
+        ]
+      },
+      "ReferenceCandidate": {
+        "type": "object",
+        "properties": {
+          "asin": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9]{10}$",
+            "example": "B08ABCDE12"
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "price_usd": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 0
+          },
+          "evidence": {
+            "type": "string",
+            "enum": [
+              "asin",
+              "title_terms",
+              "title_size",
+              "description_size",
+              "description_terms"
+            ]
+          },
+          "signals": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "description": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "category": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "size": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "material": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            },
+            "additionalProperties": false,
+            "description": "Sinyal yang tersedia di draft. UI menggunakan bobot pengguna untuk menghitung skor dari nilai ini."
+          },
+          "audience": {
+            "type": "string",
+            "enum": [
+              "adult",
+              "men",
+              "women",
+              "child"
+            ],
+            "description": "Target pemakai yang disaring pada kategori pakaian."
+          },
+          "description_match": {
+            "type": "object",
+            "description": "Bukti untuk kata deskripsi draft. Kata dihitung satu kali dengan mengutamakan deskripsi katalog.",
+            "properties": {
+              "in_description": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "in_title": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "from_audience": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "missing": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "rank": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Peringkat dalam daftar sumber ini, menggunakan bobot awal."
+          },
+          "confidence_score": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 0,
+            "maximum": 100,
+            "description": "Skor kecocokan field menggunakan bobot awal. Null bila tidak ada sinyal aktif."
+          }
+        },
+        "required": [
+          "asin",
+          "title",
+          "description",
+          "category",
+          "price_usd",
+          "evidence",
+          "signals",
+          "rank",
+          "confidence_score"
+        ]
+      },
+      "CatalogReference": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "unavailable",
+              "unpublished"
+            ]
+          },
+          "products": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "example": 1000000
+          },
+          "matches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReferenceCandidate"
+            },
+            "maxItems": 12
+          },
+          "audience": {
+            "type": "string",
+            "enum": [
+              "adult",
+              "men",
+              "women",
+              "child"
+            ],
+            "description": "Target pemakai yang disaring pada kategori pakaian."
+          },
+          "unmatched_asin": {
+            "type": "object",
+            "description": "ASIN yang ada di katalog dan tersaring karena kategori atau bukti target pemakai.",
+            "properties": {
+              "asin": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "asin",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "status",
+          "products",
+          "matches"
+        ]
+      },
+      "ProcurementCheck": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "clear",
+              "review",
+              "duplicate"
+            ]
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Jumlah kecocokan di master pengadaan."
+          },
+          "size_mm": {
+            "type": "string",
+            "description": "Ukuran dalam mm. Kosong bila draft tanpa detail ukuran.",
+            "example": "100"
+          },
+          "matches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProcurementMatch"
+            },
+            "maxItems": 8
+          },
+          "review_key": {
+            "type": "string",
+            "description": "Token untuk kompatibilitas klien lama. Penyimpanan menerima draft secara langsung.",
+            "deprecated": true
+          },
+          "reference": {
+            "$ref": "#/components/schemas/CatalogReference"
+          },
+          "semantic_status": {
+            "type": "string",
+            "enum": [
+              "checked",
+              "full",
+              "no_vectors",
+              "unavailable"
+            ],
+            "description": "Pencarian semantik selesai, slot sudah penuh oleh aturan master, belum ada vektor siap, atau pencarian semantik tidak tersedia."
+          }
+        },
+        "required": [
+          "status",
+          "total",
+          "size_mm",
+          "matches"
+        ]
+      },
+      "SavedProcurementItem": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "example": 42
+          },
+          "sku": {
+            "type": "string",
+            "example": "PROC-001"
+          },
+          "title": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "price": {
+            "type": "string",
+            "nullable": true,
+            "example": "18.57"
+          },
+          "asin": {
+            "type": "string",
+            "nullable": true
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "embedding_status": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "pending"
+            ],
+            "description": "Ketersediaan embedding untuk pencarian semantik master."
+          },
+          "embedding_version": {
+            "type": "string",
+            "nullable": true,
+            "description": "Versi encoder yang menghasilkan vektor. Null selama pending."
+          }
+        },
+        "required": [
+          "id",
+          "sku",
+          "title",
+          "category",
+          "description",
+          "price",
+          "asin",
+          "created_at",
+          "embedding_status",
+          "embedding_version"
+        ]
+      },
+      "Product": {
+        "type": "object",
+        "properties": {
+          "asin": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9]{10}$",
+            "example": "B08ABCDE12"
+          },
+          "title": {
+            "type": "string",
+            "example": "Wireless headphones"
+          },
+          "category": {
+            "type": "string",
+            "example": "Electronics"
+          },
+          "description": {
+            "type": "string"
+          },
+          "price_usd": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 0
+          },
+          "score": {
+            "type": "number",
+            "description": "Skor retrieval. Skala bergantung pada mode pencarian."
+          }
+        },
+        "required": [
+          "asin",
+          "title",
+          "category",
+          "description",
+          "price_usd"
+        ]
+      },
+      "Timing": {
+        "type": "object",
+        "properties": {
+          "embedding": {
+            "type": "number",
+            "minimum": 0
+          },
+          "search_db": {
+            "type": "number",
+            "minimum": 0
+          },
+          "total": {
+            "type": "number",
+            "minimum": 0
+          },
+          "rerank": {
+            "type": "number",
+            "minimum": 0
+          }
+        },
+        "description": "Durasi per tahap dalam milidetik.",
+        "required": [
+          "embedding",
+          "search_db",
+          "total"
+        ]
+      },
+      "SearchResult": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "hybrid",
+              "ann",
+              "exact",
+              "lexical"
+            ],
+            "default": "hybrid"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Product"
+            }
+          },
+          "timing_ms": {
+            "$ref": "#/components/schemas/Timing"
+          }
+        },
+        "required": [
+          "mode",
+          "items",
+          "timing_ms"
+        ]
+      },
+      "RankingRule": {
+        "type": "object",
+        "properties": {
+          "title_contains": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "category": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_]{1,80}$"
+          },
+          "min_usd": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 9999999999.99
+          },
+          "max_usd": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 9999999999.99
+          },
+          "points": {
+            "type": "integer",
+            "minimum": -100,
+            "maximum": 100,
+            "description": "Poin tambahan atau pengurang, selain 0.",
+            "example": 5
+          }
+        },
+        "additionalProperties": false,
+        "description": "Isi minimal satu kondisi. Jika beberapa kondisi diisi, semuanya harus cocok.",
+        "required": [
+          "points"
+        ]
+      },
+      "RankingPolicy": {
+        "type": "object",
+        "properties": {
+          "window": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 250,
+            "example": 50,
+            "description": "Minimal sebesar limit. Pada ANN dan Hybrid tidak boleh melebihi candidates."
+          },
+          "rules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RankingRule"
+            },
+            "maxItems": 8
+          },
+          "column_weights": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "description": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100
+              }
+            },
+            "additionalProperties": false
+          },
+          "include_candidates": {
+            "type": "boolean",
+            "default": false,
+            "description": "Sertakan seluruh window kandidat agar bobot dapat diatur lagi di UI."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "window"
+        ]
+      },
+      "ColumnScore": {
+        "type": "object",
+        "properties": {
+          "matched_terms": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "total_terms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "max_points": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "points": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "matched_terms",
+          "total_terms",
+          "max_points",
+          "points"
+        ]
+      },
+      "RankedProduct": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Product"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "base_rank": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "final_rank": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "base_points": {
+                "type": "integer"
+              },
+              "final_points": {
+                "type": "integer"
+              },
+              "matched_rules": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "description": "Indeks aturan, dimulai dari 1."
+              },
+              "column_scores": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "$ref": "#/components/schemas/ColumnScore"
+                  },
+                  "description": {
+                    "$ref": "#/components/schemas/ColumnScore"
+                  }
+                },
+                "required": [
+                  "title",
+                  "description"
+                ]
+              }
+            },
+            "required": [
+              "base_rank",
+              "final_rank",
+              "base_points",
+              "final_points",
+              "matched_rules"
+            ]
+          }
+        ]
+      },
+      "DatabaseQuery": {
+        "type": "object",
+        "properties": {
+          "sql_template": {
+            "type": "string"
+          },
+          "parameters": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                }
+              ]
+            }
+          },
+          "datagrip_sql": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sql_template",
+          "parameters",
+          "datagrip_sql"
+        ]
+      },
+      "RankedResult": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "hybrid",
+              "ann",
+              "exact",
+              "lexical"
+            ],
+            "default": "hybrid"
+          },
+          "window": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "evaluated": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "rules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RankingRule"
+            },
+            "nullable": true
+          },
+          "rule_match_counts": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RankedProduct"
+            }
+          },
+          "tuning_candidates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RankedProduct"
+            }
+          },
+          "timing_ms": {
+            "$ref": "#/components/schemas/Timing"
+          },
+          "database_query": {
+            "$ref": "#/components/schemas/DatabaseQuery"
+          }
+        },
+        "required": [
+          "mode",
+          "window",
+          "evaluated",
+          "rules",
+          "rule_match_counts",
+          "items",
+          "timing_ms",
+          "database_query"
+        ]
+      },
+      "SQLPreview": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "hybrid",
+              "ann",
+              "exact",
+              "lexical"
+            ],
+            "default": "hybrid"
+          },
+          "sql_template": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode",
+          "sql_template"
+        ]
+      },
+      "ExplainNode": {
+        "type": "object",
+        "properties": {
+          "Node Type": {
+            "type": "string"
+          },
+          "Relation Name": {
+            "type": "string"
+          },
+          "Index Name": {
+            "type": "string"
+          },
+          "Subplan Name": {
+            "type": "string"
+          },
+          "Plan Rows": {
+            "type": "integer"
+          },
+          "Actual Rows": {
+            "type": "number"
+          },
+          "Actual Loops": {
+            "type": "number"
+          },
+          "Rows Removed by Filter": {
+            "type": "number"
+          },
+          "Shared Hit Blocks": {
+            "type": "integer"
+          },
+          "Shared Read Blocks": {
+            "type": "integer"
+          },
+          "Temp Read Blocks": {
+            "type": "integer"
+          },
+          "Temp Written Blocks": {
+            "type": "integer"
+          },
+          "Plans": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExplainNode"
+            }
+          }
+        },
+        "required": [
+          "Node Type",
+          "Plan Rows"
+        ]
+      },
+      "ExplainResult": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "hybrid",
+              "ann",
+              "exact",
+              "lexical"
+            ],
+            "default": "hybrid"
+          },
+          "analyzed": {
+            "type": "boolean"
+          },
+          "sql_template": {
+            "type": "string"
+          },
+          "explain": {
+            "type": "object",
+            "properties": {
+              "Plan": {
+                "$ref": "#/components/schemas/ExplainNode"
+              },
+              "Planning Time": {
+                "type": "number"
+              },
+              "Execution Time": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "Plan"
+            ]
+          }
+        },
+        "required": [
+          "mode",
+          "analyzed",
+          "sql_template",
+          "explain"
+        ]
+      },
+      "Percentiles": {
+        "type": "object",
+        "properties": {
+          "p50": {
+            "type": "number",
+            "minimum": 0
+          },
+          "p95": {
+            "type": "number",
+            "minimum": 0
+          },
+          "p99": {
+            "type": "number",
+            "minimum": 0
+          }
+        },
+        "nullable": true,
+        "required": [
+          "p50",
+          "p95",
+          "p99"
+        ]
+      },
+      "ModeMetrics": {
+        "type": "object",
+        "properties": {
+          "requests": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "succeeded": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "failed": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "canceled": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "busy": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "in_flight": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "samples": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "total_ms": {
+            "$ref": "#/components/schemas/Percentiles"
+          },
+          "db_ms": {
+            "$ref": "#/components/schemas/Percentiles"
+          },
+          "embedding_ms": {
+            "$ref": "#/components/schemas/Percentiles"
+          }
+        },
+        "required": [
+          "requests",
+          "succeeded",
+          "failed",
+          "canceled",
+          "busy",
+          "in_flight",
+          "samples",
+          "total_ms",
+          "db_ms",
+          "embedding_ms"
+        ]
+      },
+      "CatalogOverview": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "unavailable",
+              "preparing",
+              "ready"
+            ]
+          },
+          "committed_products": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "index_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "seed_target": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "published": {
+            "type": "boolean"
+          },
+          "embedding": {
+            "type": "string",
+            "enum": [
+              "unknown",
+              "unavailable",
+              "mismatch",
+              "ready"
+            ]
+          },
+          "model_version": {
+            "type": "string"
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "nullable": true
+          },
+          "category_counts": {
+            "type": "object",
+            "nullable": true,
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        },
+        "required": [
+          "status",
+          "committed_products",
+          "index_bytes",
+          "seed_target",
+          "published",
+          "embedding",
+          "categories",
+          "category_counts"
+        ]
+      },
+      "Observability": {
+        "type": "object",
+        "properties": {
+          "uptime_seconds": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "sample_window": {
+            "type": "integer"
+          },
+          "modes": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ModeMetrics"
+            }
+          },
+          "catalog": {
+            "$ref": "#/components/schemas/CatalogOverview"
+          },
+          "db_pool": {
+            "type": "object",
+            "properties": {
+              "acquired": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "idle": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "max": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "acquired",
+              "idle",
+              "max"
+            ]
+          }
+        },
+        "required": [
+          "uptime_seconds",
+          "sample_window",
+          "modes",
+          "catalog",
+          "db_pool"
+        ]
+      },
+      "LocalDatabaseConnection": {
+        "type": "object",
+        "properties": {
+          "host": {
+            "type": "string",
+            "example": "127.0.0.1"
+          },
+          "port": {
+            "type": "integer",
+            "example": 55432
+          },
+          "database": {
+            "type": "string",
+            "example": "catalog"
+          },
+          "user": {
+            "type": "string",
+            "example": "catalog_reader"
+          },
+          "password": {
+            "type": "string",
+            "format": "password"
+          }
+        },
+        "required": [
+          "host",
+          "port",
+          "database",
+          "user",
+          "password"
+        ]
+      },
+      "CalibrationMetrics": {
+        "type": "object",
+        "properties": {
+          "queries": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "retrieved": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "competitive": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "mrr_at_12": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          }
+        },
+        "required": [
+          "queries",
+          "retrieved",
+          "competitive",
+          "mrr_at_12"
+        ]
+      },
+      "CatalogCalibration": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "baseline",
+              "calibrated",
+              "insufficient"
+            ]
+          },
+          "weights": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "description": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "category": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100
+              }
+            },
+            "required": [
+              "title",
+              "description",
+              "category"
+            ]
+          },
+          "baseline_validation": {
+            "$ref": "#/components/schemas/CalibrationMetrics"
+          },
+          "validation": {
+            "$ref": "#/components/schemas/CalibrationMetrics"
+          },
+          "training": {
+            "$ref": "#/components/schemas/CalibrationMetrics"
+          }
+        },
+        "required": [
+          "status",
+          "weights",
+          "baseline_validation",
+          "validation",
+          "training"
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,119 @@
+name: pgvector-product-lab
+
+x-pg-admin: &pg-admin
+  PGHOST: db
+  PGDATABASE: catalog
+  PGUSER: catalog_owner
+  PGPASSWORD: ${PG_ADMIN_PASSWORD:-local-owner-password}
+  PGCONNECT_TIMEOUT: "5"
+
+services:
+  db:
+    image: pgvector/pgvector:0.8.7-pg17-bookworm
+    shm_size: ${PG_SHM_SIZE:-2gb}
+    command:
+      - postgres
+      - -c
+      - shared_buffers=${PG_SHARED_BUFFERS:-512MB}
+      - -c
+      - max_wal_size=4GB
+      - -c
+      - shared_preload_libraries=pg_stat_statements
+    environment:
+      POSTGRES_DB: catalog
+      POSTGRES_USER: catalog_owner
+      POSTGRES_PASSWORD: ${PG_ADMIN_PASSWORD:-local-owner-password}
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    ports:
+      - "127.0.0.1:${DB_PORT:-55432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U catalog_owner -d catalog"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  migrate:
+    image: pgvector/pgvector:0.8.7-pg17-bookworm
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      <<: *pg-admin
+      PROCUREMENT_DB_PASSWORD: ${PROCUREMENT_DB_PASSWORD:-local-procurement-password}
+      READER_PASSWORD: ${PG_READER_PASSWORD:-local-reader-password}
+    volumes:
+      - ./sql:/sql:ro
+    entrypoint: ["psql", "-X", "-v", "ON_ERROR_STOP=1", "-f", "/sql/001_catalog.sql", "-f", "/sql/002_procurement.sql", "-f", "/sql/003_procurement_catalog_fields.sql", "-f", "/sql/004_procurement_suggestions.sql", "-f", "/sql/005_procurement_vectors.sql"]
+
+  embed:
+    image: product-lab-worker:local
+    build: ./worker
+    command: ["python", "serve.py"]
+    environment:
+      EMBED_THREADS: ${SERVE_THREADS:-2}
+      EMBED_CONCURRENCY: ${SERVE_CONCURRENCY:-2}
+    volumes:
+      - modelcache:/cache/hf
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/readyz', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      start_period: 120s
+      retries: 24
+    restart: unless-stopped
+
+  api:
+    build: .
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      embed:
+        condition: service_started
+    environment:
+      PGHOST: db
+      PGDATABASE: catalog
+      PGUSER: catalog_reader
+      PGPASSWORD: ${PG_READER_PASSWORD:-local-reader-password}
+      PGSSLMODE: disable
+      PROCUREMENT_DB_PASSWORD: ${PROCUREMENT_DB_PASSWORD:-local-procurement-password}
+      LAB_DB_CONNECTION_UI: ${LAB_DB_CONNECTION_UI:-1}
+      LAB_DB_HOST_PORT: "${DB_PORT:-55432}"
+      EMBED_URL: http://embed:8090
+      SEARCH_MAX_INFLIGHT: ${SEARCH_MAX_INFLIGHT:-12}
+      SEARCH_DB_CONNECTIONS: ${SEARCH_DB_CONNECTIONS:-12}
+      SEARCH_TIMEOUT: ${SEARCH_TIMEOUT:-3s}
+      EXACT_TIMEOUT: ${EXACT_TIMEOUT:-30s}
+    ports:
+      - "127.0.0.1:${API_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/catalog-api", "healthcheck"]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+    restart: unless-stopped
+
+  worker:
+    image: product-lab-worker:local
+    build: ./worker
+    profiles: ["jobs"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      <<: *pg-admin
+      EMBED_THREADS: ${INGEST_THREADS:-4}
+      INGEST_INFERENCE_WORKERS: ${INGEST_INFERENCE_WORKERS:-1}
+      INDEX_MEMORY_MB: ${INDEX_MEMORY_MB:-768}
+      INDEX_WORKERS: ${INDEX_WORKERS:-2}
+    volumes:
+      - modelcache:/cache/hf
+      - datasetcache:/cache/data
+    entrypoint: ["python", "catalog.py"]
+
+volumes:
+  pgdata:
+  modelcache:
+  datasetcache:

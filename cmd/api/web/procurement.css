@@ -1,0 +1,61 @@
+.procurement { padding-bottom:48px }
+.procurement .intro { margin-bottom:24px }
+.procurement-layout { display:grid; grid-template-columns:minmax(0,1.16fr) minmax(0,1fr); align-items:start; gap:16px }
+.procurement-layout h2 { margin:0 }
+.item-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; margin:0; padding:0; border:0; min-width:0 }
+.span-two { grid-column:1/-1 }
+.item-fields input,.item-fields select,.item-fields textarea,.item-review textarea { display:block; width:100%; min-width:0; margin-top:4px; border:1px solid #bdcdc3; border-radius:8px; background:#fcfdfa; padding:9px; color:var(--ink); font:inherit }
+.item-review textarea { resize:vertical }
+.item-actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:16px }
+.item-actions .secondary { width:auto }
+.item-state { margin:14px 0; padding:12px; border-radius:9px; background:#f0f5f0; border:1px solid var(--line) }
+.item-state[data-tone="warn"] { background:#fff4dc; border-color:#e7ce96; color:#523900 }
+.item-state[data-tone="danger"] { background:#fff0ec; border-color:#e5b8aa; color:#752d1b }
+.item-state[data-tone="success"] { background:#eaf6ec; border-color:#b3d6ba; color:#18482e }
+.item-state p { margin-top:4px }
+.item-matches { list-style:none; padding:0; margin:0 0 14px; display:grid; gap:8px }
+.item-matches:empty { margin:0 }
+.item-matches li { background:#fbfdfa; border:1px solid var(--line); border-radius:9px; padding:10px; overflow-wrap:anywhere }
+.item-match-label { display:block; color:var(--accent); font-size:12px; font-weight:700 }
+.item-match-name { display:block; padding:3px 0 }
+.item-match-spec { color:var(--muted); font-size:12px }
+.item-review .primary:disabled,#check-reference:disabled { cursor:default }
+.item-reference { margin-top:16px; color:var(--muted) }
+.item-reference summary { font-weight:750; color:var(--accent) }
+.item-reference .secondary { width:auto; margin:8px 0 }
+@media(max-width:760px) { .procurement-layout { grid-template-columns:1fr } }
+@media(max-width:390px) { .item-fields { grid-template-columns:1fr } }
+
+.item-difference { color:#785618; font-size:12px; margin-top:4px; font-weight:700 }
+.item-matches .text-button { margin-top:4px }
+
+.catalog-check { border-top:1px solid var(--line); padding-top:12px; margin-top:12px }
+.catalog-check h3 { margin:0; font-size:15px }
+.catalog-check .item-matches { margin-top:8px }
+
+.item-fields textarea { resize:vertical }
+
+.catalog-scoring { padding:10px; margin:10px 0; border:1px solid #cbded0; border-radius:8px; background:#f5faf6 }
+.catalog-scoring summary { font-weight:750; color:var(--accent) }
+.score-presets { display:flex; flex-wrap:wrap; gap:6px; margin:8px 0 }
+.score-presets button { border:1px solid #bdcdc3; border-radius:6px; padding:4px 8px; color:var(--accent); background:#fff; font-size:12px; font-weight:700 }
+.catalog-score-weights { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px 12px; margin:8px 0 }
+#calibrate { color:white; background:var(--accent); border-color:var(--accent) }
+#calibrate:disabled { opacity:.65 }
+.catalog-scoring output { float:right; color:var(--accent); font-variant-numeric:tabular-nums }
+.catalog-scoring input[type=range] { display:block; width:100%; margin:4px 0; accent-color:var(--accent) }
+.catalog-score-weights label[data-unused=true] { color:var(--muted) }
+.catalog-score-head { display:flex; flex-wrap:wrap; gap:5px 10px; justify-content:space-between }
+.catalog-score-value { color:var(--accent); font-size:12px; font-weight:750; font-variant-numeric:tabular-nums }
+.catalog-score-priority .catalog-score-value { color:#785618 }
+.catalog-score-priority { border-left:3px solid #d29c31 !important }
+.catalog-score-breakdown { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:3px 8px; font-size:12px; margin:5px 0 }
+.catalog-score-breakdown dd { margin:0; font-variant-numeric:tabular-nums }
+.score-threshold { max-width:270px }
+
+.item-rank { color:var(--ink); font-size:13px; font-variant-numeric:tabular-nums }
+#master-match-title { font-size:15px; margin:12px 0 8px }
+
+.saved-items { margin-top:16px; scroll-margin-top:60px }
+.saved-items .item-matches { margin-top:10px }
+#save-receipt a { display:inline-block; margin-top:5px }

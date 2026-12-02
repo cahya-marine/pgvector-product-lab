@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Catalog Lab · Pencarian Produk</title>
+  <link rel="stylesheet" href="/assets/app.css">
+  <script src="/assets/ranking-core.js" defer></script>
+  <script src="/assets/app.js" defer></script>
+</head>
+<body class="search-page">
+  <header class="topbar">
+    <div class="shell topbar-inner">
+      <a class="brand" href="/" aria-label="Catalog Lab, halaman utama">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none"><path d="M3 8 12 3l9 5-9 5-9-5Zm0 4 9 5 9-5M3 16l9 5 9-5" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/></svg>
+        </span>
+        <span>Catalog<span class="brand-accent">Lab</span><small>VECTOR SEARCH WORKBENCH</small></span>
+      </a>
+      <nav class="top-meta" aria-label="Halaman lab">
+        <a class="lab-link" href="/">Input barang</a>
+        <a class="lab-link" id="architecture-link" href="/architecture">Lab Arsitektur ↗</a>
+        <span class="tech-badge">GO <span>+</span> PGVECTOR</span>
+        <span class="status-chip" id="system-status" role="status"><i></i><span>Mengecek layanan</span></span>
+        <a class="lab-link" href="/docs">Swagger API</a>
+    </nav>
+    </div>
+  </header>
+
+  <main class="shell workspace">
+    <div class="intro">
+      <div>
+        <p class="eyebrow"><span></span> EKSPERIMEN PENCARIAN</p>
+        <h1>Pencarian produk</h1>
+        <p>Cari berdasarkan kebutuhan belanja, nama produk, atau ASIN.</p>
+        <a class="guide-entry" href="/ranking">Baru memakai pgvector? Ikuti satu query langkah demi langkah →</a>
+      </div>
+      <dl class="catalog-stat">
+        <div><dt>PRODUK TERIMPOR</dt><dd id="catalog-count">—</dd></div>
+        <div><dt>UKURAN INDEKS</dt><dd id="index-size">—</dd></div>
+      </dl>
+    </div>
+
+    <noscript><p class="notice">Aktifkan JavaScript untuk melakukan pencarian dan melihat pengukuran.</p></noscript>
+
+    <div class="layout search-layout">
+      <section class="work-column" aria-label="Pencarian dan hasil">
+        <form class="card search-card" id="search-form">
+          <div class="card-heading">
+            <div><p class="section-kicker">KATALOG PRODUK</p><h2>Apa yang kamu cari?</h2></div>
+            <span class="sub-badge">AMAZON REVIEWS 2023</span>
+          </div>
+
+          <label class="field-label" for="query">Query pencarian</label>
+          <div class="query-row">
+            <div class="query-box">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6" stroke="currentColor" stroke-width="1.8"/><path d="m15 15 5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+              <input id="query" name="q" type="search" placeholder="Contoh: wireless headphones for commuting" required autocomplete="off" aria-describedby="query-help">
+            </div>
+            <button type="submit" class="primary" id="search-button">Cari produk <span aria-hidden="true">↗</span></button>
+          </div>
+          <p class="hint" id="query-help">Gunakan bahasa Inggris agar sesuai dengan katalog dan model.</p>
+
+          <div class="examples">
+            <span>LANGSUNG COBA</span>
+            <button type="button" data-example="wireless noise cancelling headphones for commuting">Headphone ↗</button>
+            <button type="button" data-example="airtight glass containers for meal prep">Wadah makanan ↗</button>
+            <button type="button" data-example="waterproof hiking jacket">Jaket hiking ↗</button>
+          </div>
+
+          <div class="search-options">
+            <fieldset class="mode-field" aria-describedby="mode-help">
+              <legend class="field-label">Cara mencari</legend>
+              <div class="mode-options">
+                <label><input type="radio" name="mode" value="hybrid" checked><span><strong>Hybrid</strong><small>Makna + kata</small></span></label>
+                <label><input type="radio" name="mode" value="lexical"><span><strong>Lexical</strong><small>Kata atau ASIN</small></span></label>
+                <label><input type="radio" name="mode" value="ann"><span><strong>HNSW / ANN</strong><small>Kemiripan makna</small></span></label>
+                <label><input type="radio" name="mode" value="exact"><span><strong>Exact</strong><small>Baseline vektor</small></span></label>
+              </div>
+              <p class="hint mode-hint" id="mode-help">Menggabungkan kemiripan makna dan kecocokan kata.</p>
+            </fieldset>
+            <section class="search-ranking" aria-labelledby="search-rank-title">
+              <div class="search-ranking-header">
+                <h3 id="search-rank-title">Tuning ranking</h3>
+                <label><input type="checkbox" id="search-rank-enabled" aria-controls="search-rank-settings"> Aktifkan</label>
+              </div>
+              <p class="hint" id="search-rank-status" role="status">Ubah prioritas judul dan deskripsi pada hasil pencarian.</p>
+              <fieldset id="search-rank-settings" aria-describedby="search-rank-help" hidden disabled>
+                <legend class="sr-only">Poin maksimal per kolom</legend>
+                <div class="search-rank-sliders">
+                  <label class="field-label" for="search-title-weight">Judul <output id="search-title-points" for="search-title-weight">7</output>
+                    <input type="range" id="search-title-weight" min="0" max="100" value="7">
+                  </label>
+                  <label class="field-label" for="search-description-weight">Deskripsi <output id="search-description-points" for="search-description-weight">3</output>
+                    <input type="range" id="search-description-weight" min="0" max="100" value="3">
+                  </label>
+                </div>
+                <div class="search-rank-presets" role="group" aria-label="Preset bobot">
+                  <button type="button" data-search-weights="0,0">Tanpa bobot</button>
+                  <button type="button" data-search-weights="7,3">Utamakan judul</button>
+                  <button type="button" data-search-weights="3,7">Utamakan deskripsi</button>
+                  <button type="button" data-search-weights="5,5">Seimbang</button>
+                </div>
+                <p class="hint" id="search-rank-help">Poin per kolom mengikuti jumlah kata query yang cocok dan bobot maksimalnya.</p>
+              </fieldset>
+            </section>
+            <div class="search-disclosures">
+              <details class="tuning" id="search-filters">
+                <summary>Filter kategori dan harga <span id="filter-count" class="filter-count" hidden></span></summary>
+                <div class="fields tuning-fields">
+                  <label class="field-label">Kategori
+                    <select name="category" id="category"><option value="">Semua kategori</option><option value="Electronics">Electronics</option><option value="Home_and_Kitchen">Home and Kitchen</option><option value="Clothing_Shoes_and_Jewelry">Clothing, Shoes and Jewelry</option></select>
+                  </label>
+                  <label class="field-label">Harga min. <small>USD</small><input type="number" name="min_price" min="0" max="9999999999.99" step="0.01" placeholder="0.00"></label>
+                  <label class="field-label">Harga maks. <small>USD</small><input type="number" name="max_price" min="0" max="9999999999.99" step="0.01" placeholder="Tanpa batas"></label>
+                </div>
+                <button type="button" class="text-button" id="reset-filters" hidden>Hapus filter</button>
+              </details>
+              <details class="tuning">
+                <summary>Pengaturan lanjutan</summary>
+                <div class="fields tuning-fields">
+                  <label class="field-label">Jumlah hasil (Top K)<input type="number" name="limit" value="10" min="1" max="50" step="1"></label>
+                  <label class="field-label">Kandidat<input type="number" name="candidates" value="100" min="1" max="250" step="1"></label>
+                  <label class="field-label">ef_search<input type="number" name="ef_search" value="100" min="1" max="1000" step="1"></label>
+                </div>
+                <p class="hint">Kandidat dan <code>ef_search</code> berlaku untuk HNSW / ANN dan Hybrid, termasuk saat membandingkan ANN dengan Exact.</p>
+              </details>
+            </div>
+          </div>
+        </form>
+
+        <section class="card results-card" id="result-panel" aria-labelledby="results-title">
+          <div class="card-heading">
+            <div><h2 id="results-title">Hasil pencarian</h2></div>
+            <span class="sub-badge" id="result-count">BELUM ADA QUERY</span>
+          </div>
+          <p id="search-progress" class="search-progress" role="status" hidden></p>
+          <div id="search-failure" class="notice" hidden>
+            <p id="request-error" role="alert"></p>
+            <button type="button" class="text-button" id="retry-search">Ulangi pencarian</button>
+            <button type="button" class="text-button" id="try-lexical" hidden>Coba mode Lexical</button>
+          </div>
+          <div class="result-context" id="result-context" hidden>
+            <p class="result-caption" id="result-caption" aria-live="polite"></p>
+            <a href="/architecture#alur" id="result-trace-link">Lihat alur query ini ↗</a>
+          </div>
+          <div class="empty" id="empty-results">
+            <span class="empty-icon" aria-hidden="true">
+              <svg width="26" height="26" viewBox="0 0 24 24" fill="none"><path d="m3 8 9-5 9 5v9l-9 5-9-5V8Zm0 0 9 5 9-5m-9 5v9" stroke="currentColor" stroke-width="1.45" stroke-linejoin="round"/></svg>
+            </span>
+            <strong id="empty-title">Mulai dengan satu query</strong>
+            <p id="empty-detail">Ketik kebutuhan belanja atau pilih salah satu contoh di atas.</p>
+            <button type="button" class="secondary" id="search-without-filters" hidden>Cari tanpa filter</button>
+          </div>
+          <ol id="results" class="result-list" hidden></ol>
+        </section>
+      </section>
+
+      <aside class="monitor-column" aria-label="Observabilitas dan eksperimen">
+        <section class="card explore-card">
+          <div class="card-heading"><div><p class="section-kicker">LAB ARSITEKTUR</p><h2>Ikuti alur sebuah query</h2></div><span class="explore-mark" aria-hidden="true">↗</span></div>
+          <p>Lihat bagaimana API, embedding, dan PostgreSQL menghasilkan ranking produk.</p>
+          <div class="explore-links"><a href="/ranking#katalog">Eksperimen ranking ↗</a><a href="/architecture#algoritma">Pelajari algoritma ↗</a><a href="/architecture#dataset">Dataset dan database ↗</a><a href="/architecture#alur" id="explore-trace-link">Buka trace query ↗</a></div>
+        </section>
+
+        <section class="telemetry" aria-labelledby="telemetry-title">
+          <div class="card-heading">
+            <div><p class="section-kicker">PENCARIAN TERAKHIR</p><h2 id="telemetry-title">Waktu pencarian</h2></div>
+          </div>
+          <p class="telemetry-caption" id="telemetry-caption">Waktu browser, API, embedding, dan SQL muncul setelah pencarian.</p>
+          <dl class="timing-grid" id="latest-timing" hidden>
+            <div><dt>Browser</dt><dd id="timing-browser">—</dd><small>Fetch hingga JSON terbaca</small></div>
+            <div><dt>API Go</dt><dd id="timing-total">—</dd><small>Proses pencarian di server</small></div>
+            <div><dt>Embedding</dt><dd id="timing-embedding">—</dd><small>Model ONNX untuk query</small></div>
+            <div><dt>Query database</dt><dd id="timing-db">—</dd><small>Pool, transaksi, dan SQL</small></div>
+          </dl>
+        </section>
+
+        <section class="card compare-card" aria-labelledby="compare-title">
+          <div class="card-heading">
+            <div><p class="section-kicker">EKSPERIMEN</p><h2 id="compare-title">ANN vs Exact</h2></div>
+            <span class="sub-badge">TOP K</span>
+          </div>
+          <p class="hint">Ukur recall dan latensi memakai query dan filter yang sedang diisi. Exact bisa lebih lama.</p>
+          <button type="button" id="compare-button" class="secondary">Bandingkan ANN &amp; Exact <span aria-hidden="true">↔</span></button>
+          <div id="comparison" class="comparison" aria-live="polite" hidden></div>
+        </section>
+
+        <details class="card diagnostics-panel">
+          <summary>Metrik sistem dan riwayat</summary>
+          <div class="diagnostics-content">
+        <section class="runtime-card" aria-labelledby="runtime-title">
+          <div class="card-heading">
+            <div><h2 id="runtime-title">Performa per mode</h2></div>
+            <button type="button" id="refresh-runtime" class="small-button" aria-label="Segarkan metrik runtime" title="Segarkan metrik runtime">↻</button>
+          </div>
+          <p class="hint" id="runtime-summary">Mengecek metrik proses Go.</p>
+          <label class="field-label stage-label">Tahap
+            <select id="metric-stage"><option value="total_ms">API Go</option><option value="db_ms">Query database</option><option value="embedding_ms">Embedding</option></select>
+          </label>
+          <div class="table-wrap">
+            <table>
+              <caption class="sr-only">Percentile dalam milidetik dan jumlah request menurut mode</caption>
+              <thead><tr><th scope="col">Mode</th><th scope="col">p50</th><th scope="col">p95</th><th scope="col">p99</th><th scope="col">Req.</th><th scope="col">Gagal</th></tr></thead>
+              <tbody id="runtime-rows"></tbody>
+            </table>
+          </div>
+          <p class="hint" id="runtime-note">Percentile memakai request sukses per mode.</p>
+        </section>
+
+        <section class="session-card" aria-labelledby="session-title">
+          <div class="card-heading">
+            <div><h2 id="session-title">Riwayat di tab ini</h2></div>
+          </div>
+          <p class="hint" id="session-note">Latensi browser untuk pencarian di tab ini.</p>
+          <ol id="session-rows" class="session-list"></ol>
+        </section>
+          </div>
+        </details>
+      </aside>
+    </div>
+    <footer>CatalogLab <span>·</span> PostgreSQL + pgvector <span>·</span> Model MiniLM 384 dimensi</footer>
+  </main>
+</body>
+</html>
