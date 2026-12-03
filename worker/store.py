@@ -27,16 +27,19 @@ UPSERT_STAGE_SQL = """
     )
 """
 UPSERT_PRODUCTS_SQL = """
-    INSERT INTO products (asin, title, category, description, price, embedding)
-    SELECT DISTINCT ON (asin) asin, title, category, description, price, embedding
+    INSERT INTO master_barang (asin, name, category, description, price, embedding, embedding_version, sku, family, family_key, material, material_key)
+    SELECT DISTINCT ON (asin) asin, title, category, description, price, embedding, %s,
+        CASE WHEN asin ~ '^WSS0[0-9]{6}$' THEN 'WSS-' || right(asin,6) ELSE 'CAT-' || asin END,
+        '','','',''
     FROM product_upsert_stage
     ORDER BY asin, line DESC
     ON CONFLICT (asin) DO UPDATE SET
-        title = EXCLUDED.title,
+        name = EXCLUDED.name,
         category = EXCLUDED.category,
         description = EXCLUDED.description,
         price = EXCLUDED.price,
-        embedding = EXCLUDED.embedding
+        embedding = EXCLUDED.embedding,
+        embedding_version = EXCLUDED.embedding_version
     RETURNING (xmax = 0) AS inserted
 """
 
@@ -181,7 +184,7 @@ def upsert_products(
                     record.price,
                     literal,
                 ))
-        rows = cursor.execute(UPSERT_PRODUCTS_SQL).fetchall()
+        rows = cursor.execute(UPSERT_PRODUCTS_SQL, (VERSION,)).fetchall()
 
     inserted = sum(1 for (is_inserted,) in rows if is_inserted)
     updated = len(rows) - inserted

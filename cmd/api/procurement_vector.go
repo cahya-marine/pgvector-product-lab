@@ -43,9 +43,9 @@ func (a *app) fillProcurementEmbedding(ctx context.Context) (bool, error) {
 	var title, category, description string
 	var lease time.Time
 	err := a.procurementDB.QueryRow(ctx, `WITH next AS (
-		SELECT id FROM procurement_items WHERE embedding IS NULL AND embedding_retry_at<=now()
+		SELECT id FROM master_barang WHERE embedding IS NULL AND embedding_retry_at<=now()
 		ORDER BY embedding_retry_at,id LIMIT 1 FOR UPDATE SKIP LOCKED
-	) UPDATE procurement_items p SET embedding_retry_at=now()+interval '30 seconds'
+	) UPDATE master_barang p SET embedding_retry_at=now()+interval '30 seconds'
 	FROM next WHERE p.id=next.id RETURNING p.id,p.name,p.category,p.description,p.embedding_retry_at`).Scan(&id, &title, &category, &description, &lease)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
@@ -57,7 +57,7 @@ func (a *app) fillProcurementEmbedding(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	_, err = a.procurementDB.Exec(ctx, `UPDATE procurement_items SET embedding=$1::text::vector,embedding_version=$2
+	_, err = a.procurementDB.Exec(ctx, `UPDATE master_barang SET embedding=$1::text::vector,embedding_version=$2
 	WHERE id=$3 AND embedding IS NULL AND embedding_retry_at=$4`, v, version, id, lease)
 	return err == nil, err
 }
@@ -81,76 +81,110 @@ func (a *app) runProcurementEmbeddings(ctx context.Context) {
 	}
 }
 
-// Exact identifiers and rule matches take precedence. A semantic lookup only
-// fills remaining slots and never participates in the unique-SKU constraint.
-func (a *app) addSemanticMatches(ctx context.Context, draft procurementInput, result *procurementCheck) {
-	if len(result.Matches) >= 8 {
-		result.SemanticStatus = "full"
-		return
-	}
+// Use the search page's query embedding and RRF SQL for product suggestions.
+func (a *app) addHybridMatches(ctx context.Context, draft procurementInput, result *procurementCheck) {
 	result.SemanticStatus = "unavailable"
-	ctx, cancel := context.WithTimeout(ctx, min(time.Second, a.timeout/2))
+	ctx, cancel := context.WithTimeout(ctx, min(1500*time.Millisecond, a.timeout/2))
 	defer cancel()
-	// An empty master and a master awaiting its first embedding have no
-	// searchable rows. Avoid an inference request in both cases.
-	var ready bool
-	if err := a.procurementDB.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM procurement_items WHERE embedding IS NOT NULL)").Scan(&ready); err != nil {
-		return
+	query := strings.TrimSpace(draft.Name + " " + draft.Description)
+	p := searchParams{Query: query, Category: draft.Category, Mode: "hybrid", Limit: 100, Candidates: 100, EF: 100}
+	var version, vector string
+	var embedded embeddingResponse
+	err := errEmbed
+	if a.client != nil {
+		embedded, err = a.embed(ctx, query)
 	}
-	if !ready {
-		result.SemanticStatus = "no_vectors"
-		return
+	if err == nil {
+		version = embedded.Version
+		vector, err = vectorLiteral(embedded.Vector)
 	}
-	v, version, err := a.procurementVector(ctx, draft.Name, draft.Category, draft.Description)
-	if err != nil {
-		return
+	if err != nil || version == "" {
+		p.Mode = "lexical"
 	}
-	statement := `SELECT sku,name,category,description,COALESCE(catalog_asin,''), 1 - (embedding <=> $1::text::vector)
-	FROM procurement_items p`
-	where := ` WHERE embedding IS NOT NULL AND embedding_version=$2
-	AND ($3::text='' OR lower(replace(category,'_',' '))=lower(replace($3,'_',' ')))`
-	args := []any{v, version, draft.Category}
+	statement, args := searchSQL(p, vector)
+	filter := "true"
+	if p.Mode == "hybrid" {
+		args = append(args, version)
+		filter = fmt.Sprintf("m.embedding_version=$%d", len(args))
+	}
 	if audience := requestedAudience(draft); audience != nil {
-		statement += ` CROSS JOIN LATERAL (SELECT regexp_replace(p.name,$6,' ','gi') AS t,
-			regexp_replace(p.description,$6,' ','gi') AS d) clean`
-		where += ` AND clean.t !~* $5 AND (clean.t ~* $4 OR
-			(clean.d ~* $4 AND clean.d !~* $5 AND ($7='' OR clean.t !~* $7)))`
-		args = append(args, audiencePatterns(audience)...)
+		patterns := audiencePatterns(audience)
+		offset := len(args)
+		args = append(args, patterns[0], patterns[1], patterns[3], patterns[2])
+		filter += fmt.Sprintf(` AND regexp_replace(m.name,$%d,' ','gi') !~* $%d
+			AND (regexp_replace(m.name,$%d,' ','gi') ~* $%d OR
+			(regexp_replace(m.description,$%d,' ','gi') ~* $%d
+			AND regexp_replace(m.description,$%d,' ','gi') !~* $%d
+			AND ($%d='' OR regexp_replace(m.name,$%d,' ','gi') !~* $%d)))`,
+			offset+4, offset+2, offset+4, offset+1, offset+4, offset+1,
+			offset+4, offset+2, offset+3, offset+4, offset+3)
 	}
-	rows, err := a.procurementDB.Query(ctx, statement+where+` ORDER BY embedding <=> $1::text::vector LIMIT 16`, args...)
+	// Match the products view using the writer connection's master table access.
+	// The shared search SQL resolves this CTE as its catalogue source.
+	statement = "WITH products AS NOT MATERIALIZED (SELECT asin,title,category,description,price,embedding,search_document FROM master_barang WHERE embedding IS NOT NULL) SELECT m.sku,m.name,m.category,m.description,coalesce(m.catalog_asin,'')," +
+		"m.family,coalesce(m.size_um,0),m.material,m.specification,h.score " +
+		"FROM (" + statement + ") h JOIN master_barang m USING(asin) WHERE " +
+		filter + " ORDER BY h.score DESC,h.asin LIMIT 12"
+	tx, err := a.procurementDB.Begin(ctx)
 	if err != nil {
 		return
 	}
-	defer rows.Close()
-	seen := make(map[string]bool, len(result.Matches))
-	for _, item := range result.Matches {
-		seen[item.SKU] = true
+	defer tx.Rollback(context.Background())
+	if _, err := tx.Exec(ctx, "SELECT set_config('hnsw.ef_search','100',true), set_config('hnsw.iterative_scan','strict_order',true)"); err != nil {
+		return
+	}
+	rows, err := tx.Query(ctx, statement, args...)
+	if err != nil {
+		return
+	}
+	seen := make(map[string]int, len(result.Matches))
+	for i, m := range result.Matches {
+		seen[m.SKU] = i
 	}
 	var extra []procurementMatch
+	updates := make(map[int]float64)
 	for rows.Next() {
 		var item procurementMatch
 		var desc string
-		var cosine float64
-		if err := rows.Scan(&item.SKU, &item.Name, &item.Category, &desc, &item.CatalogASIN, &cosine); err != nil {
+		var size int64
+		var score float64
+		if err := rows.Scan(&item.SKU, &item.Name, &item.Category, &desc, &item.CatalogASIN,
+			&item.Family, &size, &item.Material, &item.Specification, &score); err != nil {
+			rows.Close()
 			return
 		}
-		if seen[item.SKU] || cosine < 0.70 || len(result.Matches)+len(extra) >= 8 {
+		item.Kind = "similar_product"
+		if p.Mode == "hybrid" {
+			item.HybridScore = &score
+			item.Kind = "hybrid"
+		}
+		if i, exists := seen[item.SKU]; exists {
+			if p.Mode == "hybrid" {
+				updates[i] = score
+			}
 			continue
 		}
-		item.Cosine = &cosine
-		item.Kind = "semantic"
 		item.Signals = referenceSignals(draft, &procurementEvidence{Title: item.Name, Category: item.Category, Description: desc})
-		item.ConfidenceScore = defaultConfidence(item.Signals)
-		item.Rank = len(result.Matches) + len(extra) + 1
+		if size > 0 {
+			item.SizeMM = procurementSizeMM(size)
+		}
 		extra = append(extra, item)
 	}
-	if rows.Err() != nil {
+	err = rows.Err()
+	rows.Close()
+	if err != nil || tx.Commit(ctx) != nil {
 		return
 	}
+	for i, score := range updates {
+		result.Matches[i].HybridScore = &score
+	}
 	result.SemanticStatus = "checked"
+	if p.Mode == "lexical" {
+		result.SemanticStatus = "unavailable"
+	}
 	result.Matches = append(result.Matches, extra...)
 	result.Total += int64(len(extra))
-	if len(extra) > 0 && result.Status == "clear" {
+	if len(result.Matches) > 0 && result.Status == "clear" {
 		result.Status = "review"
 	}
 }

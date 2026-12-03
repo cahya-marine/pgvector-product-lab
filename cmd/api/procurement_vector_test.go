@@ -17,7 +17,7 @@ func documentClient(t *testing.T, vector []float32, version string, check func(s
 	t.Helper()
 	return &http.Client{Transport: embeddingTransport(func(req *http.Request) (*http.Response, error) {
 		var d struct{ Text string }
-		if req.Method != "POST" || req.URL.Path != "/embed/document" || json.NewDecoder(req.Body).Decode(&d) != nil {
+		if req.Method != "POST" || (req.URL.Path != "/embed/document" && req.URL.Path != "/embed") || json.NewDecoder(req.Body).Decode(&d) != nil {
 			t.Fatalf("unexpected document request: %s %s", req.Method, req.URL)
 		}
 		if check != nil {
@@ -55,5 +55,18 @@ func TestProcurementDocumentVector(t *testing.T) {
 				t.Fatalf("unexpected result version=%q err=%v", version, err)
 			}
 		})
+	}
+}
+
+func TestMasterHybridOrderKeepsIdentityFirst(t *testing.T) {
+	high, low := 0.03, 0.015
+	items := []procurementMatch{
+		{SKU: "WORDS", Kind: "spelling", Signals: map[string]float64{"title": 1}, HybridScore: &low},
+		{SKU: "MEANING", Kind: "hybrid", Signals: map[string]float64{"title": 0.3}, HybridScore: &high},
+		{SKU: "EXACT", Kind: "same_sku", Signals: map[string]float64{"title": 0}},
+	}
+	rankMaster(items)
+	if items[0].SKU != "EXACT" || items[1].SKU != "MEANING" || items[2].SKU != "WORDS" {
+		t.Fatalf("hybrid order lost: %+v", items)
 	}
 }

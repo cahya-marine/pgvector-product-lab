@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Procurement · CatalogLab</title>
+  <title>Master Barang · CatalogLab</title>
   <link rel="stylesheet" href="/assets/app.css">
   <link rel="stylesheet" href="/assets/procurement.css">
   <script defer src="/assets/procurement.js"></script>
@@ -21,9 +21,9 @@
 
   <main class="shell workspace procurement">
     <div class="intro"><div>
-      <p class="eyebrow">MASTER BARANG PENGADAAN</p>
+      <p class="eyebrow">MASTER BARANG</p>
       <h1>Tambah barang</h1>
-      <p>Bandingkan produk dengan katalog sebelum mendaftarkan SKU baru.</p>
+      <p>Kelola seluruh SKU dan periksa barang serupa di satu master barang.</p>
     </div></div>
 
     <div class="procurement-layout">
@@ -34,7 +34,7 @@
           </div>
           <fieldset id="item-fields" class="item-fields">
             <label class="field-label">SKU internal
-              <input name="sku" required maxlength="64" placeholder="PROC-001" autocomplete="off">
+              <input name="sku" required maxlength="64" placeholder="SKU-001" autocomplete="off">
             </label>
             <label class="field-label">ASIN katalog <small>opsional</small>
               <input name="asin" maxlength="10" pattern="[A-Za-z0-9]{10}" placeholder="Contoh B08ABCDE12" autocomplete="off">
@@ -66,12 +66,12 @@
         </form>
         <details id="catalog-scoring" class="catalog-scoring" open>
           <summary>Tuning skor saran</summary>
-          <p class="hint">Tulis fitur pembeda di deskripsi. Setiap kandidat menunjukkan kata yang ditemukan pada judul dan deskripsi katalog. Geser bobot untuk melihat pengaruhnya pada urutan.</p>
+          <p class="hint">Tulis fitur pembeda di deskripsi. Setiap kandidat menunjukkan kata yang ditemukan pada judul dan deskripsi katalog. Bobot mengatur skor kecocokan kolom. Urutan saran master mengikuti pencarian hybrid dan prioritas identitas barang.</p>
           <div class="score-presets" role="group" aria-label="Preset bobot skor">
             <button type="button" id="calibrate">Kalibrasi dari database</button>
             <button type="button" id="reset-weights">Gunakan bobot awal</button>
           </div>
-          <p id="calibration-status" class="hint" role="status">Bobot awal. Kalibrasi membandingkan enam kombinasi pada sampel produk katalog.</p>
+          <p id="calibration-status" class="hint" role="status">Bobot awal. Kalibrasi membandingkan 231 kombinasi pada sampel master barang dengan keluarga produk terpisah untuk validasi.</p>
           <div id="catalog-score-weights" class="catalog-score-weights"></div>
           <label class="field-label score-threshold" for="catalog-score-threshold">
             Ambang prioritas tinjau <output id="catalog-threshold-value" for="catalog-score-threshold">70</output>
@@ -85,12 +85,12 @@
         <h2 id="review-title">Saran barang serupa</h2>
         <div class="item-state" id="item-state" role="status">
           <strong id="item-verdict">Menunggu data produk</strong>
-          <p id="item-detail">Isi SKU, judul, dan kategori untuk memeriksa master barang dan katalog impor.</p>
+          <p id="item-detail">Isi SKU, judul, dan kategori untuk memeriksa master barang.</p>
         </div>
         <button type="button" class="text-button" id="toggle-suggestions" aria-expanded="true" aria-controls="item-suggestions" hidden>Abaikan saran</button>
         <div id="item-suggestions">
-          <p id="confidence-help" class="hint" hidden>Confidence mengukur kecocokan field (0–100) dengan bobot aktif. Probabilitas duplikat belum dikalibrasi. Peringkat dihitung per daftar. SKU atau ASIN yang sama mendapat prioritas.</p>
-          <h3 id="master-match-title" hidden>Master pengadaan</h3>
+          <p id="confidence-help" class="hint" hidden>Confidence mengukur kecocokan field (0–100) dengan bobot aktif. Probabilitas duplikat belum dikalibrasi. Urutan saran master mengikuti pencarian hybrid. SKU, ASIN, atau spesifikasi yang sama mendapat prioritas.</p>
+          <h3 id="master-match-title" hidden>Master barang</h3>
           <ul id="item-matches" class="item-matches" aria-label="Barang yang cocok"></ul>
           <section id="catalog-check" class="catalog-check" aria-labelledby="catalog-check-title" hidden>
             <h3 id="catalog-check-title">Katalog produk impor</h3>
@@ -104,17 +104,17 @@
 
     <section class="card saved-items" id="saved-items" aria-labelledby="saved-title">
       <div class="card-heading">
-        <h2 id="saved-title">Barang tersimpan</h2>
+        <h2 id="saved-title">Master barang</h2>
         <button type="button" class="text-button" id="refresh-saved">Muat ulang</button>
       </div>
-      <p class="hint" id="saved-status" role="status">Memuat master pengadaan…</p>
+      <p class="hint" id="saved-status" role="status">Memuat master barang…</p>
       <ul id="saved-list" class="item-matches" aria-label="Barang tersimpan terbaru"></ul>
     </section>
 
     <details class="card item-reference">
       <summary>Perluas pencarian dengan kemiripan makna</summary>
-      <p class="hint">Pencarian Hybrid memakai judul dan deskripsi dari katalog impor. Gunakan hasilnya sebagai referensi produk.</p>
-      <button type="button" class="secondary" id="check-reference" disabled>Cari di katalog referensi</button>
+      <p class="hint">Pencarian Hybrid memakai judul dan deskripsi dari master barang.</p>
+      <button type="button" class="secondary" id="check-reference" disabled>Cari di master barang</button>
       <p class="hint" id="reference-status" role="status"></p>
       <ul class="item-matches" id="reference-matches"></ul>
     </details>

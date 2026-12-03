@@ -36,3 +36,13 @@ logs:
 	docker compose logs -f db embed api
 stop:
 	docker compose down
+
+.PHONY: marine-fetch marine-import marine-lab
+marine-fetch:
+	python3 worker/marine.py --output data/marine
+marine-import:
+	docker compose run --rm --build -v "$(CURDIR)/data/marine:/dataset:ro" --entrypoint python worker marine_import.py /dataset
+marine-lab:
+	$(MAKE) marine-fetch
+	$(MAKE) up
+	$(MAKE) marine-import

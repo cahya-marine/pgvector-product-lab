@@ -87,9 +87,13 @@ type matchRanking struct {
 }
 
 func defaultConfidence(signals map[string]float64) *float64 {
+	return confidenceWithWeights(signals, activeCatalogWeights())
+}
+
+func confidenceWithWeights(signals map[string]float64, weights catalogWeights) *float64 {
 	for _, field := range []string{"title", "description", "category"} {
 		if _, ok := signals[field]; ok {
-			score := candidateScore(signals, catalogProfiles[0])
+			score := candidateScore(signals, weights)
 			return &score
 		}
 	}
@@ -117,14 +121,17 @@ func matchTier(kind string) int {
 		return 1
 	case "same_spec":
 		return 2
-	default:
+	case "similar_sku":
 		return 3
+	default:
+		return 4
 	}
 }
 
 func rankReferences(items []procurementEvidence) []procurementEvidence {
+	weights := activeCatalogWeights()
 	for i := range items {
-		items[i].ConfidenceScore = defaultConfidence(items[i].Signals)
+		items[i].ConfidenceScore = confidenceWithWeights(items[i].Signals, weights)
 	}
 	slices.SortStableFunc(items, func(a, b procurementEvidence) int {
 		if order := cmp.Compare(matchTier(a.Evidence), matchTier(b.Evidence)); order != 0 {
@@ -140,11 +147,15 @@ func rankReferences(items []procurementEvidence) []procurementEvidence {
 }
 
 func rankMaster(items []procurementMatch) {
+	weights := activeCatalogWeights()
 	for i := range items {
-		items[i].ConfidenceScore = defaultConfidence(items[i].Signals)
+		items[i].ConfidenceScore = confidenceWithWeights(items[i].Signals, weights)
 	}
 	slices.SortStableFunc(items, func(a, b procurementMatch) int {
 		if order := cmp.Compare(matchTier(a.Kind), matchTier(b.Kind)); order != 0 {
+			return order
+		}
+		if order := compareConfidence(a.HybridScore, b.HybridScore); order != 0 {
 			return order
 		}
 		return compareConfidence(a.ConfidenceScore, b.ConfidenceScore)

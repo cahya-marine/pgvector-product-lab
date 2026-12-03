@@ -304,6 +304,11 @@ func (a *app) routes() http.Handler {
 	mux.HandleFunc("POST /v1/procurement/calibrate", a.calibrateProcurement)
 	mux.HandleFunc("GET /v1/procurement/items", a.savedProcurement)
 	mux.HandleFunc("POST /v1/procurement/items", a.procurement)
+	mux.HandleFunc("POST /v1/items/check", a.procurement)
+	mux.HandleFunc("POST /v1/items/calibrate", a.calibrateProcurement)
+	mux.HandleFunc("GET /v1/items/tuning", a.catalogTuning)
+	mux.HandleFunc("GET /v1/items", a.savedProcurement)
+	mux.HandleFunc("POST /v1/items", a.procurement)
 	mux.HandleFunc("GET /architecture", serveWeb)
 	mux.HandleFunc("GET /ranking", serveWeb)
 	mux.HandleFunc("GET /assets/{name}", serveWeb)
@@ -477,6 +482,9 @@ func run() error {
 		metrics: newSearchMetrics(), started: time.Now(),
 		slots: make(chan struct{}, inflight), exact: make(chan struct{}, 1), diagnostics: make(chan struct{}, 1), timeout: timeout, exactTimeout: exactTimeout,
 	}
+	tuningCtx, cancelTuning := context.WithTimeout(ctx, 3*time.Second)
+	a.loadCatalogTuning(tuningCtx)
+	cancelTuning()
 	if procurementDB != nil {
 		workCtx, cancelWorker := context.WithCancel(ctx)
 		workerDone := make(chan struct{})

@@ -5,6 +5,27 @@ import (
 	"testing"
 )
 
+func TestMarineVariantPrecisionAndSemanticRanking(t *testing.T) {
+	for _, category := range []string{"Marine_Ropes", "marine ropes", "MARINE ROPES"} {
+		if !marineCategory(category) {
+			t.Fatal(category)
+		}
+	}
+	draft := procurementInput{Name: "ACERA AMUNDSEN SBA S60 27MM 220M", Category: "Marine_Ropes"}
+	exact := procurementEvidence{Title: draft.Name, Category: draft.Category}
+	coating := procurementEvidence{Title: draft.Name + " BLACK", Category: draft.Category}
+	wrongSize := procurementEvidence{Title: "ACERA AMUNDSEN SBA S60 27MM 240M", Category: draft.Category}
+	exact.Signals, coating.Signals, wrongSize.Signals = referenceSignals(draft, &exact), referenceSignals(draft, &coating), referenceSignals(draft, &wrongSize)
+	if exact.Signals["title"] != 1 || coating.Signals["title"] >= 1 || wrongSize.Signals["title"] >= exact.Signals["title"] {
+		t.Fatal(exact.Signals, coating.Signals, wrongSize.Signals)
+	}
+	rows := []procurementMatch{{SKU: "wrong", Kind: "semantic", Signals: wrongSize.Signals}, {SKU: "right", Kind: "semantic", Signals: exact.Signals}}
+	rankMaster(rows)
+	if rows[0].SKU != "right" {
+		t.Fatal(rows)
+	}
+}
+
 func TestCatalogReferenceSizeEvidence(t *testing.T) {
 	const size = 100000 // 100 mm in micrometers
 	for _, test := range []struct {

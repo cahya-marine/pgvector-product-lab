@@ -50,11 +50,11 @@ def stage_batch(db, category, shard, offset, records, vectors):
                     literal = "[" + ",".join(format(float(value), ".9g") for value in vector) + "]"
                     copy.write_row((*record[:-1], literal))
             cursor.execute("""
-                INSERT INTO products (asin, title, category, description, price, embedding)
-                SELECT DISTINCT ON (asin) asin, title, category, description, price, embedding
+                INSERT INTO master_barang (asin, name, category, description, price, embedding, embedding_version, sku, family, family_key, material, material_key)
+                SELECT DISTINCT ON (asin) asin, title, category, description, price, embedding, %s, 'CAT-' || asin, '','','',''
                 FROM product_stage ORDER BY asin, line
                 ON CONFLICT (asin) DO NOTHING
-            """)
+            """, (VERSION,))
             inserted = cursor.rowcount
         else:
             inserted = 0
@@ -192,9 +192,9 @@ def build_indexes(db):
             db.execute(sql.SQL("DROP INDEX CONCURRENTLY {}").format(sql.Identifier(name)))
         start = time.monotonic()
         logging.info("building %s", name)
-        db.execute(sql.SQL("CREATE INDEX CONCURRENTLY {} ON products ").format(sql.Identifier(name)) + sql.SQL(definition))
+        db.execute(sql.SQL("CREATE INDEX CONCURRENTLY {} ON master_barang ").format(sql.Identifier(name)) + sql.SQL(definition))
         logging.info("built %s in %.1fs", name, time.monotonic() - start)
-    db.execute("ANALYZE products")
+    db.execute("ANALYZE master_barang")
     db.execute("UPDATE catalog_state SET published = true WHERE singleton")
     logging.info("catalog published")
 

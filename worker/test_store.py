@@ -63,7 +63,7 @@ class FakeCursor:
         if "TRUNCATE product_upsert_stage" in sql:
             self.db.stage.clear()
             self._result = []
-        elif "INSERT INTO products" in sql:
+        elif "INSERT INTO master_barang" in sql:
             latest_by_asin = {}
             for row in self.db.stage:
                 latest_by_asin[row[0]] = row

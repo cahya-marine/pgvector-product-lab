@@ -46,7 +46,7 @@ services:
       READER_PASSWORD: ${PG_READER_PASSWORD:-local-reader-password}
     volumes:
       - ./sql:/sql:ro
-    entrypoint: ["psql", "-X", "-v", "ON_ERROR_STOP=1", "-f", "/sql/001_catalog.sql", "-f", "/sql/002_procurement.sql", "-f", "/sql/003_procurement_catalog_fields.sql", "-f", "/sql/004_procurement_suggestions.sql", "-f", "/sql/005_procurement_vectors.sql"]
+    entrypoint: ["sh", "/sql/migrate.sh"]
 
   embed:
     image: product-lab-worker:local

@@ -70,7 +70,7 @@ function resetReview() {
 
 const audienceLabels = {adult:'dewasa', men:'pria dewasa', women:'wanita dewasa', child:'anak'};
 const scoreLabels = {title:'Judul', description:'Deskripsi', category:'Kategori'};
-const initialWeights = {title:45, description:50, category:5};
+let initialWeights = {title:45, description:50, category:5};
 const scoreFormatter = new Intl.NumberFormat('id-ID', {maximumFractionDigits:1});
 const scoreThreshold = get('catalog-score-threshold');
 const scoreSliders = Object.fromEntries(Object.entries(scoreLabels).map(([key,label]) => {
@@ -100,12 +100,12 @@ function catalogScore(item, weights) {
   return {score, parts};
 }
 
-const matchTier = {same_sku:0, same_asin:1, asin:1, same_spec:2, semantic:4};
+const matchTier = {same_sku:0, same_asin:1, asin:1, same_spec:2, similar_sku:3};
 
 function rankedSuggestions(items, weights) {
   return items.map((item,index) => ({item,index,...catalogScore(item,weights)})).sort((a,b) =>
-    (matchTier[a.item.kind || a.item.evidence] ?? 3) - (matchTier[b.item.kind || b.item.evidence] ?? 3) ||
-    (b.item.cosine_similarity ?? 0) - (a.item.cosine_similarity ?? 0) ||
+    (matchTier[a.item.kind || a.item.evidence] ?? 4) - (matchTier[b.item.kind || b.item.evidence] ?? 4) ||
+    (b.item.hybrid_score ?? -1) - (a.item.hybrid_score ?? -1) ||
     (b.score ?? -1) - (a.score ?? -1) || a.index - b.index);
 }
 
@@ -196,6 +196,7 @@ function renderCatalogMatch({item,index,score,parts}, rank, expanded) {
 const calibrationStatus = get('calibration-status');
 const calibrate = get('calibrate');
 let calibrationRequest = null;
+let weightsChanged = false;
 function cancelCalibration() {
   calibrationRequest?.abort();
   calibrationRequest = null;
@@ -206,6 +207,7 @@ function applyWeights(weights) {
   refreshCatalogScores();
 }
 for (const slider of Object.values(scoreSliders)) slider.input.oninput = () => {
+  weightsChanged = true;
   cancelCalibration();
   refreshCatalogScores();
   calibrationStatus.textContent = Object.values(scoreSliders).every(s => Number(s.input.value) === 0)
@@ -223,9 +225,9 @@ calibrate.onclick = async () => {
   const controller = new AbortController();
   calibrationRequest = controller;
   calibrate.disabled = true;
-  calibrationStatus.textContent = 'Menguji enam kombinasi pada sampel katalog. Form tetap bisa digunakan…';
+  calibrationStatus.textContent = 'Menguji 231 kombinasi pada sampel master barang. Form tetap bisa digunakan…';
   try {
-    const response = await fetch('/v1/procurement/calibrate', {method:'POST', signal:controller.signal});
+    const response = await fetch('/v1/items/calibrate', {method:'POST', signal:controller.signal});
     const data = await response.json();
     if (controller.signal.aborted) return;
     if (!response.ok) throw Error(data.message || 'Database belum tersedia.');
@@ -236,11 +238,15 @@ calibrate.onclick = async () => {
         + data.training.competitive + ' pada data latih, ' + validation.competitive + ' pada data validasi. Bobot saat ini tetap dipakai.';
       return;
     }
+    initialWeights = data.weights;
+    weightsChanged = false;
     applyWeights(data.weights);
     const summary = data.status === 'calibrated' ? 'Bobot hasil kalibrasi diterapkan.' : 'Bobot awal dipakai. Kombinasi lain belum unggul pada pelatihan dan validasi.';
     calibrationStatus.textContent = summary + ' ASIN asal ditemukan pada ' + validation.retrieved + ' dari ' + validation.queries
       + ' pencarian validasi. MRR@12 (lebih tinggi lebih baik): ' + base.mrr_at_12.toFixed(3) + ' → ' + validation.mrr_at_12.toFixed(3)
-      + '. Pengujian memakai potongan teks produk dengan ASIN disembunyikan.';
+      + '. Top-1 validasi: ' + (100 * validation.top1).toFixed(1) + '%.'
+      + ' Keluarga produk dipisahkan antara latih dan validasi; SKU sumber disembunyikan.'
+      + (data.persisted ? ' Bobot disimpan dan dipakai oleh API serta halaman berikutnya.' : '');
   } catch (error) {
     if (!controller.signal.aborted) calibrationStatus.textContent = 'Kalibrasi belum berhasil. ' + error.message + ' Bobot saat ini tetap dipakai.';
   } finally {
@@ -261,8 +267,8 @@ function renderCatalog(data) {
   get('catalog-check-matches').replaceChildren();
   if (data.status !== 'ready') {
     detail.textContent = data.status === 'unpublished'
-      ? 'Katalog impor belum dipublikasikan. Hasil saat ini berasal dari master pengadaan.'
-      : 'Pemeriksaan katalog impor tidak tersedia. Hasil master pengadaan tetap ditampilkan.';
+      ? 'Katalog impor belum dipublikasikan. Hasil saat ini berasal dari master barang.'
+      : 'Pemeriksaan katalog impor tidak tersedia. Hasil master barang tetap ditampilkan.';
     return;
   }
   const count = new Intl.NumberFormat('id-ID').format(data.products);
@@ -299,6 +305,10 @@ function renderMasterMatches(rows) {
     same_spec: 'Spesifikasi sama · SKU berbeda',
     similar_spec: 'Jenis dan ukuran sama',
     similar_title: 'Judul sama · tinjau deskripsi',
+    similar_product: 'Barang serupa',
+    similar_sku: 'SKU mirip · periksa kembali kode',
+    spelling: 'Ejaan nama mirip · periksa kembali nama',
+    hybrid: 'Hasil pencarian hybrid',
     semantic: 'Makna produk serupa'
   };
   list.replaceChildren(...rows.map(({item:match,score,parts},index) => {
@@ -308,6 +318,12 @@ function renderMasterMatches(rows) {
       node('strong', match.name, 'item-match-name'),
       node('p', [match.sku, match.asin && 'ASIN ' + match.asin, match.category, match.family, match.size_mm && match.size_mm + ' mm', match.material, match.specification].filter(Boolean).join(' · '), 'item-match-spec')
     );
+    if (match.spelling_field && !['spelling','similar_sku'].includes(match.kind)) {
+      row.append(node('p', match.spelling_field === 'sku' ? 'Periksa ejaan SKU.' : 'Periksa ejaan nama barang.', 'item-match-spec'));
+    }
+    if (match.hybrid_score != null) {
+      row.append(node('p', 'Skor hybrid ' + match.hybrid_score.toFixed(5), 'item-match-spec'));
+    }
     if (match.kind === 'semantic') {
       row.append(node('p', 'Kemiripan kosinus ' + match.cosine_similarity.toLocaleString('id-ID', {maximumFractionDigits:3}) + ' · semakin dekat ke 1, semakin mirip maknanya.', 'item-match-spec'));
     }
@@ -343,7 +359,7 @@ function renderMasterMatches(rows) {
 function renderCheck(data) {
   resetReview();
   checked = data;
-  renderCatalog(data.reference || null);
+  renderCatalog(null);
   if (data.status === 'duplicate') {
     const existing = data.matches[0];
     status('SKU sudah digunakan', 'Isi SKU internal baru untuk menyimpan barang ini. SKU ' + existing.sku + ' sudah ada di master.', 'danger');
@@ -403,16 +419,16 @@ async function loadSavedItems() {
   const controller = new AbortController();
   savedRequest = controller;
   const timeout = setTimeout(() => controller.abort(), 6000);
-  get('saved-status').textContent = 'Memuat master pengadaan…';
+  get('saved-status').textContent = 'Memuat master barang…';
   try {
-    const response = await fetch('/v1/procurement/items', {signal:controller.signal});
+    const response = await fetch('/v1/items', {signal:controller.signal});
     if (!response.ok) throw Error('HTTP ' + response.status);
     const data = await response.json();
     if (savedRequest !== controller) return;
     savedList.replaceChildren(...data.items.map(renderSavedItem));
     get('saved-status').textContent = data.items.length
       ? 'Maksimal 10 barang terbaru, diurutkan berdasarkan ID penyimpanan.'
-      : 'Master pengadaan masih kosong.';
+      : 'Master barang masih kosong.';
   } catch {
     if (savedRequest === controller) get('saved-status').textContent = 'Daftar belum berhasil dimuat. Klik Muat ulang untuk memeriksa master.';
   } finally {
@@ -445,9 +461,9 @@ async function checkDraft() {
   const revision = draftRevision;
   resetReview();
   renderCatalog(null);
-  status('Memeriksa barang…', 'Memeriksa master pengadaan dan katalog produk impor.', '');
+  status('Memeriksa barang…', 'Memeriksa master barang dan katalog produk impor.', '');
   try {
-    const data = await request('/v1/procurement/check', prepareDraft(), controller.signal);
+    const data = await request('/v1/items/check', prepareDraft(), controller.signal);
     if (draftRevision === revision && checking === controller) renderCheck(data);
   } catch (error) {
     if (!controller.signal.aborted && draftRevision === revision) {
@@ -490,7 +506,7 @@ save.onclick = async () => {
   saving = fields.disabled = check.disabled = true;
   updateSave();
   try {
-    const result = await request('/v1/procurement/items', draft, AbortSignal.timeout(10000));
+    const result = await request('/v1/items', draft, AbortSignal.timeout(10000));
     if (result.matches) {
       renderCatalog(null);
       renderCheck(result);
@@ -506,7 +522,7 @@ save.onclick = async () => {
       get('receipt-detail').textContent = 'SKU ' + result.sku + ' · ID ' + result.id + ' · ' + savedDate.format(new Date(result.created_at)) + (vectorStatus(result) ? ' · ' + vectorStatus(result) : '');
       get('save-receipt').hidden = false;
       loadSavedItems();
-      status('Barang disimpan', 'SKU ' + result.sku + ' tersedia di master barang pengadaan.', 'success');
+      status('Barang disimpan', 'SKU ' + result.sku + ' tersedia di master barang.', 'success');
     }
   } catch (error) {
     resetReview();
@@ -552,6 +568,21 @@ reference.onclick = async () => {
   }
 };
 
+async function loadTuning() {
+  try {
+    const response = await fetch('/v1/items/tuning', {signal:AbortSignal.timeout(3500)});
+    if (!response.ok) return;
+    const data = await response.json();
+    if (weightsChanged) return;
+    initialWeights = data.weights;
+    applyWeights(data.weights);
+    calibrationStatus.textContent = 'Bobot aktif dari server. Kalibrasi menguji ' + data.profiles + ' kombinasi dengan validasi per keluarga produk.';
+  } catch {
+    // Local controls remain usable when the server is temporarily unavailable.
+  }
+}
+
 updateSave();
 loadCategories();
 loadSavedItems();
+loadTuning();

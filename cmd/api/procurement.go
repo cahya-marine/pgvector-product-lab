@@ -41,7 +41,9 @@ type procurementInput struct {
 }
 
 type procurementMatch struct {
-	Cosine *float64 `json:"cosine_similarity,omitempty"`
+	HybridScore   *float64 `json:"hybrid_score,omitempty"`
+	SpellingField string   `json:"spelling_field,omitempty"`
+	Cosine        *float64 `json:"cosine_similarity,omitempty"`
 	matchRanking
 	Signals       map[string]float64 `json:"signals"`
 	SKU           string             `json:"sku"`
@@ -171,7 +173,7 @@ WITH candidates AS (
               WHEN family_key = $1 AND size_um = NULLIF($2::bigint, 0) THEN 'similar_spec'
               ELSE 'similar_title' END AS kind,
          material_key <> $4 AS material_diff, specification_key <> $5 AS spec_diff
-  FROM procurement_items
+  FROM master_barang
   WHERE (family_key = $1 AND size_um = NULLIF($2::bigint, 0))
      OR sku = $3 OR catalog_asin = NULLIF($6, '')
      OR (lower(btrim(name)) = lower(btrim($7)) AND (size_um IS NULL OR $2 = 0))
@@ -246,7 +248,7 @@ func (a *app) procurement(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a.procurementDB == nil {
-		writeError(w, http.StatusServiceUnavailable, "procurement_unavailable", "Database pengadaan belum dikonfigurasi.")
+		writeError(w, http.StatusServiceUnavailable, "procurement_unavailable", "Database master barang belum dikonfigurasi.")
 		return
 	}
 	if !acquire(a.slots) {
@@ -257,7 +259,7 @@ func (a *app) procurement(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), a.timeout)
 	defer cancel()
 
-	if r.URL.Path == "/v1/procurement/check" {
+	if r.URL.Path == "/v1/procurement/check" || r.URL.Path == "/v1/items/check" {
 		result, err := checkProcurement(ctx, a.procurementDB, draft)
 		if err != nil {
 			handleError(w, err)
@@ -270,11 +272,77 @@ func (a *app) procurement(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		result.Reference = &reference
-		a.addSemanticMatches(ctx, draft, &result)
+		a.addHybridMatches(ctx, draft, &result)
+		a.mergeMasterReferences(ctx, draft, &result, reference)
+		if err := a.addSpellingMatches(ctx, draft, &result); err != nil {
+			handleError(w, err)
+			return
+		}
+		rankMaster(result.Matches)
+		result.Matches = result.Matches[:min(12, len(result.Matches))]
 		writeJSON(w, http.StatusOK, result)
 		return
 	}
 	a.saveProcurement(ctx, w, draft)
+}
+
+// Lexical and semantic candidates refer to the same master now. Return each
+// SKU once so the form can show one suggestion list.
+func (a *app) mergeMasterReferences(ctx context.Context, draft procurementInput, result *procurementCheck, reference procurementReference) {
+	if len(reference.Matches) == 0 {
+		return
+	}
+	asins := make([]string, 0, len(reference.Matches))
+	evidence := make(map[string]procurementEvidence, len(reference.Matches))
+	for _, item := range reference.Matches {
+		asins = append(asins, item.ASIN)
+		evidence[item.ASIN] = item
+	}
+	rows, err := a.procurementDB.Query(ctx, `SELECT asin,sku,name,category,family,
+		COALESCE(size_um,0),material,specification FROM master_barang WHERE asin=ANY($1) ORDER BY id DESC`, asins)
+	if err != nil {
+		return
+	}
+	defer rows.Close()
+	seen := make(map[string]bool, len(result.Matches))
+	for _, item := range result.Matches {
+		seen[item.SKU] = true
+	}
+	var extra []procurementMatch
+	for rows.Next() {
+		var asin string
+		var size int64
+		var item procurementMatch
+		if err := rows.Scan(&asin, &item.SKU, &item.Name, &item.Category, &item.Family,
+			&size, &item.Material, &item.Specification); err != nil {
+			return
+		}
+		if seen[item.SKU] {
+			continue
+		}
+		item.CatalogASIN = asin
+		item.Kind = "similar_product"
+		if draft.CatalogASIN == asin {
+			item.Kind = "same_asin"
+		}
+		if size > 0 {
+			item.SizeMM = procurementSizeMM(size)
+		}
+		item.Signals = evidence[asin].Signals
+		extra = append(extra, item)
+	}
+	if rows.Err() != nil {
+		return
+	}
+	result.Matches = append(result.Matches, extra...)
+	result.Total += int64(len(extra))
+	rankMaster(result.Matches)
+	if len(result.Matches) > 12 {
+		result.Matches = result.Matches[:12]
+	}
+	if len(result.Matches) > 0 && result.Status == "clear" {
+		result.Status = "review"
+	}
 }
 
 type savedProcurementItem struct {
@@ -304,7 +372,7 @@ func readSavedItem(row pgx.Row) (savedProcurementItem, error) {
 
 func (a *app) savedProcurement(w http.ResponseWriter, r *http.Request) {
 	if a.procurementDB == nil {
-		writeError(w, http.StatusServiceUnavailable, "procurement_unavailable", "Database pengadaan belum dikonfigurasi.")
+		writeError(w, http.StatusServiceUnavailable, "procurement_unavailable", "Database master barang belum dikonfigurasi.")
 		return
 	}
 	if !acquire(a.slots) {
@@ -314,7 +382,7 @@ func (a *app) savedProcurement(w http.ResponseWriter, r *http.Request) {
 	defer func() { <-a.slots }()
 	ctx, cancel := context.WithTimeout(r.Context(), a.timeout)
 	defer cancel()
-	rows, err := a.procurementDB.Query(ctx, "SELECT "+savedItemColumns+" FROM procurement_items ORDER BY id DESC LIMIT 10")
+	rows, err := a.procurementDB.Query(ctx, "SELECT "+savedItemColumns+" FROM master_barang ORDER BY id DESC LIMIT 10")
 	if err != nil {
 		handleError(w, err)
 		return
@@ -332,7 +400,7 @@ func (a *app) saveProcurement(ctx context.Context, w http.ResponseWriter, p proc
 	inline, cancel := context.WithTimeout(ctx, min(600*time.Millisecond, a.timeout/3))
 	vector, version, _ := a.procurementVector(inline, p.Name, p.Category, p.Description)
 	cancel()
-	item, err := readSavedItem(a.procurementDB.QueryRow(ctx, `INSERT INTO procurement_items
+	item, err := readSavedItem(a.procurementDB.QueryRow(ctx, `INSERT INTO master_barang
 		(sku, name, family, family_key, size_um, material, material_key, specification, specification_key,
 		 variant_reason, category, description, price, catalog_asin, embedding, embedding_version)
 		VALUES ($1,$2,$3,$4,NULLIF($5::bigint, 0),$6,$7,$8,$9,$10,$11,$12,NULLIF($13, '')::numeric,NULLIF($14, ''),NULLIF($15::text,'')::vector,NULLIF($16::text,''))

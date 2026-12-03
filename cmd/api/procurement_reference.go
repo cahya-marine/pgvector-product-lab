@@ -121,6 +121,15 @@ func referenceSignals(p procurementInput, match *procurementEvidence) map[string
 		}
 	}
 	addCoverage("title", p.Name, match.Title)
+	if marineCategory(p.Category) {
+		query, candidate := procurementTerms(p.Name), procurementTerms(match.Title)
+		if len(query) > 0 {
+			matched := scoreColumn(match.Title, query, 0)
+			// Precision breaks ties between an exact variant and a title with
+			// extra specifications, such as another size or coating.
+			signals["title"] = 2 * float64(len(matched.Matched)) / float64(len(query)+len(candidate))
+		}
+	}
 	if detail, score := compareDescription(p.Description, *match); detail != nil {
 		match.DescriptionMatch = detail
 		signals["description"] = score
@@ -142,6 +151,10 @@ func referenceSignals(p procurementInput, match *procurementEvidence) map[string
 		}
 	}
 	return signals
+}
+
+func marineCategory(category string) bool {
+	return strings.HasPrefix(strings.ToLower(strings.ReplaceAll(strings.TrimSpace(category), " ", "_")), "marine_")
 }
 
 // The imported catalog supplies reference candidates. The structured master

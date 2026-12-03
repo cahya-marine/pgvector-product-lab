@@ -158,6 +158,14 @@ func audiencePatterns(audience *apparelAudience) []any {
 }
 
 func titleCandidates(ctx context.Context, tx pgx.Tx, draft procurementInput, asin string, audience *apparelAudience) ([]procurementEvidence, error) {
+	items, err := rawTitleCandidates(ctx, tx, draft, asin, audience)
+	if err != nil {
+		return nil, err
+	}
+	return rankReferences(items), nil
+}
+
+func rawTitleCandidates(ctx context.Context, tx pgx.Tx, draft procurementInput, asin string, audience *apparelAudience) ([]procurementEvidence, error) {
 	statement := catalogTitleSQL
 	args := []any{draft.Name, asin, draft.Category}
 	if audience != nil {
@@ -189,6 +197,13 @@ func titleCandidates(ctx context.Context, tx pgx.Tx, draft procurementInput, asi
 			args = append(args, strings.Join(procurementTerms(draft.Name), " | "))
 		}
 	}
+	if audience == nil && marineCategory(draft.Category) {
+		titleTerms := procurementTerms(draft.Name)
+		featureTerms := features[:min(16, len(features))]
+		statement = marineCandidatesSQL
+		args = []any{strings.Join(titleTerms, " "), asin, draft.Category,
+			strings.Join(featureTerms, " "), strings.Join(titleTerms, " | "), strings.Join(featureTerms, " | ")}
+	}
 	rows, err := tx.Query(ctx, statement, args...)
 	if err != nil {
 		return nil, err
@@ -211,11 +226,29 @@ func titleCandidates(ctx context.Context, tx pgx.Tx, draft procurementInput, asi
 		}
 		return item, nil
 	})
-	if err == nil {
-		items = rankReferences(items)
-	}
 	return items, err
 }
+
+// Normalize punctuation on both sides so dimensional variants such as 1/2,
+// 2.5 and BSP-T remain retrievable after a supplier reformats a title.
+const marineCandidatesSQL = `
+WITH wanted AS (
+ SELECT plainto_tsquery('english',$1) AS title_query,
+        CASE WHEN $4='' THEN NULL::tsquery ELSE plainto_tsquery('english',$4) END AS features,
+        CASE WHEN $5='' THEN NULL::tsquery ELSE to_tsquery('english',$5) END AS any_title,
+        CASE WHEN $6='' THEN NULL::tsquery ELSE to_tsquery('english',$6) END AS any_feature
+)
+SELECT asin,title,description,category,price::float8
+FROM master_barang CROSS JOIN wanted
+WHERE embedding IS NOT NULL AND (asin=$2 OR (lower(replace(category,'_',' '))=lower(replace($3,'_',' ')) AND (
+ to_tsvector('english',regexp_replace(lower(name || ' ' || description),'[^[:alnum:]]+',' ','g')) @@ title_query
+ OR to_tsvector('english',regexp_replace(lower(name || ' ' || description),'[^[:alnum:]]+',' ','g')) @@ features
+ OR to_tsvector('english',regexp_replace(lower(name || ' ' || description),'[^[:alnum:]]+',' ','g')) @@ (any_title && any_feature)
+)))
+ORDER BY (asin=$2) DESC,
+ (to_tsvector('english',regexp_replace(lower(name),'[^[:alnum:]]+',' ','g')) @@ title_query) DESC,
+ ts_rank_cd(to_tsvector('english',regexp_replace(lower(name || ' ' || description),'[^[:alnum:]]+',' ','g')),title_query) DESC,asin
+LIMIT 96`
 
 type unmatchedASIN struct {
 	ASIN  string `json:"asin"`

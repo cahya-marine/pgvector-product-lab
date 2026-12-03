@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -58,6 +59,12 @@ func TestProcurementSuggestionsPostgres(t *testing.T) {
 	vectors, _, _ := strings.Cut(load("005_procurement_vectors.sql"), "GRANT UPDATE")
 	exec("SET search_path=pg_temp,public")
 	exec(vectors + "COMMIT;")
+	exec("ALTER TABLE procurement_items RENAME TO master_barang")
+	exec("ALTER TABLE products RENAME TO catalog_links")
+	exec("ALTER TABLE master_barang ADD COLUMN asin text GENERATED ALWAYS AS ('M' || lpad(id::text,9,'0')) STORED")
+	exec("ALTER TABLE master_barang ADD COLUMN title text GENERATED ALWAYS AS (name) STORED, ADD COLUMN search_document tsvector GENERATED ALWAYS AS (to_tsvector('english',name || ' ' || description)) STORED")
+	exec(`CREATE TEMP VIEW products AS SELECT asin,name AS title,category,description,price,embedding,
+		to_tsvector('english',name || ' ' || description) AS search_document FROM master_barang WHERE embedding IS NOT NULL`)
 	server := &app{procurementDB: pool, slots: make(chan struct{}, 2), timeout: 3 * time.Second, embedURL: "http://embed.test"}
 	api := server.routes()
 	post := func(path, body string, want int) string {
@@ -108,11 +115,11 @@ func TestProcurementSuggestionsPostgres(t *testing.T) {
 		t.Fatal(items)
 	}
 	different := `{"sku":"NEW-3","title":"Wireless travel audio"}`
-	if reply := post("check", different, 200); !strings.Contains(reply, `"kind":"semantic"`) || !strings.Contains(reply, `"cosine_similarity":1`) {
+	if reply := post("check", different, 200); !strings.Contains(reply, `"kind":"hybrid"`) || !strings.Contains(reply, `"hybrid_score":`) {
 		t.Fatal(reply)
 	}
 	server.client = documentClient(t, v, "model-v2", nil)
-	if reply := post("check", different, 200); strings.Contains(reply, `"kind":"semantic"`) {
+	if reply := post("check", different, 200); strings.Contains(reply, `"kind":"hybrid"`) {
 		t.Fatal(reply)
 	}
 	if reply := post("items", second, 201); !strings.Contains(reply, `"embedding_status":"ready"`) {
@@ -128,7 +135,22 @@ func TestProcurementSuggestionsPostgres(t *testing.T) {
 	if items := list(); len(items) != 4 || items[0].SKU != "SPEC-2" {
 		t.Fatal(items)
 	}
+	// Newly saved names must also be found by spelling alone, before embedding.
+	exec("UPDATE master_barang SET name='A/C UNIT AIR TREATMEN', category='Marine_Air_Tools', embedding=NULL, embedding_version=NULL WHERE sku='NEW-1'")
+	for _, category := range []string{"Marine_Air_Tools", "Marine_Environmental"} {
+		draft := `{"sku":"VERIFY-ZZ","title":"Ac UNIT AIR TREATMEN","category":"` + category + `"}`
+		var result procurementCheck
+		if err := json.Unmarshal([]byte(post("check", draft, 200)), &result); err != nil {
+			t.Fatal(err)
+		}
+		if result.Status != "review" || !slices.ContainsFunc(result.Matches, func(m procurementMatch) bool {
+			return m.SKU == "NEW-1" && m.SpellingField == "title"
+		}) {
+			t.Fatalf("%s: %+v", category, result)
+		}
+	}
 	exec("SET search_path=pg_temp")
+	exec("ALTER TABLE master_barang RENAME TO procurement_items")
 	exec(catalog)
 	exec(suggestions)
 	exec("SET search_path=pg_temp,public")
